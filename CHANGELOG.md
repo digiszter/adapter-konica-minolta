@@ -2,6 +2,19 @@
 
 The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in `README.md`, "Compatibility".
 
+## 3.0.0 — 2026-11-30
+
+- The function is `core.printers`: the messages go to `/api/integration/v1/core.printers/<SOS_INSTANCE>`, and the
+  School OS binding is `adapters.core.printers.<instance>`. The function's earlier name `core.print_counters` is gone
+  on both sides, so 3.0 needs a School OS that knows `core.printers`: bind the instance there under the new name before
+  the update. A message that a School OS without the new name refuses stays in the spool and goes with the next run.
+- The adapter type is `konica-minolta.printers` (`adapter.yaml`). sos-adapter does not change an instance's type in an
+  update: pin the new type, version and binding, then `sos-adapter <instance> uninstall`, remove the instance's record
+  (`/var/lib/sos-adapter/instances/<instance>.json`, the uninstall names it) and `sos-adapter <instance> install`. The
+  settings, the token and the spool stay; the releases of the earlier type are removed with the program, so a way back
+  is the same change with the earlier pin.
+- The messages, the state format and the settings are those of 2.x.
+
 ## 2.0.0 — 2026-11-30
 
 - The legacy target is removed: `core.print_counters` 1.0 over HTTPS, with the spool, is the only target. `KM_TARGET`

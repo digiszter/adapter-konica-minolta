@@ -176,7 +176,7 @@ class AdapterTest(unittest.TestCase):
         code, out, err = self.run_km()
         self.assertEqual(0, code, self.output)
         path, headers, raw = self.host.requests[0]
-        self.assertEqual("/api/integration/v1/core.print_counters/km", path)
+        self.assertEqual("/api/integration/v1/core.printers/km", path)
         self.assertEqual(SOS_TOKEN, headers["X-Integration-Token"])
         self.assertNotIn("X-Digiszter-Token", headers, "its own credential")
         envelope = json.loads(raw.decode())
@@ -193,7 +193,7 @@ class AdapterTest(unittest.TestCase):
         status = json.loads(text(os.path.join(self.dir, "status.json")))
         self.assertEqual(({"192.0.2.10": "read", "minta-szines": "read"}, {"accepted": 2, "duplicate": 0}, 0, []),
                          (status["printers"], status["sent"], status["spool"], status["alerts"]))
-        self.assertEqual({"/api/integration/v1/core.print_counters/km"}, {r[0] for r in self.host.requests}, "only the function's endpoint")
+        self.assertEqual({"/api/integration/v1/core.printers/km"}, {r[0] for r in self.host.requests}, "only the function's endpoint")
         self.assertEqual((1, 1), (self.mono.logins, self.mono.logouts))
         self.assertNoSecret()
 

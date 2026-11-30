@@ -7,8 +7,8 @@ counters (/wcd/a_user.xml, 50 users per range), and logs out again (one admin se
 would lock out the next login and the panel's admin mode). It only reads the printers. One printer's failure never
 stops the others.
 
-The target is the vendor-neutral function core.print_counters 1.0 (documented by School OS):
-POST /api/integration/v1/core.print_counters/<SOS_INSTANCE> with X-Integration-Token, its own credential. Every
+The target is the vendor-neutral function core.printers 1.0 (documented by School OS):
+POST /api/integration/v1/core.printers/<SOS_INSTANCE> with X-Integration-Token, its own credential. Every
 reading is written to a file spool first (atomically), and deleted only after the host's durable acknowledgement
 (accepted or duplicate); a refused message is moved to failed/, never deleted. Resending is safe: a message keeps its
 id, a second delivery is a duplicate.
@@ -40,8 +40,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSION = "2.0.0"
-FUNCTION = "core.print_counters"
+VERSION = "3.0.0"
+FUNCTION = "core.printers"
 FUNCTION_VERSION = "1.0"
 
 RANGE = 50
@@ -89,7 +89,7 @@ def config():
         raise ConfigError("KM_PRINTERS: a device id twice")
     # 2.0 has one target; an old settings file naming another must not run as if it named this one.
     if os.environ.get("KM_TARGET", "integration").strip() not in ("", "integration"):
-        raise ConfigError("KM_TARGET: the legacy target was removed in 2.0; remove the setting (core.print_counters is the only target)")
+        raise ConfigError("KM_TARGET: the legacy target was removed in 2.0; remove the setting (core.printers is the only target)")
     url = os.environ.get("DIGISZTER_URL", "").strip().rstrip("/")
     instance = os.environ.get("SOS_INSTANCE", "km").strip()
     if not re.match(r"^[a-z0-9_]{1,40}$", instance):
@@ -223,14 +223,14 @@ def parse_export(raw):
     return machine, '%s-%02d-%02d' % (y, int(m), int(d)), at, [{'azonosito': k, 'email': '', 'szamlalok': v} for k, v in users.items()]
 
 
-# --- the vendor-neutral message (core.print_counters 1.0) -------------------------------------------------------------
+# --- the vendor-neutral message (core.printers 1.0) -------------------------------------------------------------
 
 def _sum(lists, name, types):
     return sum(max(0, int(lists[name].get(t) or 0)) for t in types)
 
 
 def account(user):
-    """One user of the printer as a `users` element of core.print_counters 1.0, or None if the printer gave no counter
+    """One user of the printer as a `users` element of core.printers 1.0, or None if the printer gave no counter
     block for it. The values, as School OS has always counted them: print and copy black = Bw,
     colour = FullColor + MonoColor + BiColor, scan = DocumentReadTotal. A list the printer did not give is unknown and
     left out (never 0); print is required, so a user without it is left out too."""
@@ -435,7 +435,7 @@ def _seconds(value):
 
 
 def send_message(cfg, msg):
-    """One message to core.print_counters: its outcome ('accepted', 'duplicate', 'permanent', 'uncertain') and reason.
+    """One message to core.printers: its outcome ('accepted', 'duplicate', 'permanent', 'uncertain') and reason.
     Raises Transient or Refused."""
     url = "%s/api/integration/v1/%s/%s" % (cfg["sos_url"], FUNCTION, cfg["sos_instance"])
     status, body, retry = post_json(url, {"X-Integration-Token": cfg["sos_token"]},
