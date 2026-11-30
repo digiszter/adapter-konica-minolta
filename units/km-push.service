@@ -1,0 +1,21 @@
+[Unit]
+Description=Konica Minolta print counters @INSTANCE@: push the bizhub printers' per-user counters to School OS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Its own unprivileged user, allocated by systemd (the same name, so the same user, for a manual systemd-run). The
+# spool lives in its state directory (/var/lib/sos-adapter-@INSTANCE@), readable by that user only, and survives a
+# reboot.
+DynamicUser=yes
+User=sos-@INSTANCE@
+EnvironmentFile=@CONFIG@
+StateDirectory=@STATE@
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 @RELEASE@/km-push.py
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

@@ -3,6 +3,19 @@
 The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in the compatibility matrix
 of `README.md`.
 
+## 1.1.0 — 2026-11-30
+
+- An sos-adapter package: `adapter.yaml` (adapter type `konica-minolta.print-counters`, sos-adapter 0.1.4 or later
+  below 1.0.0, `core.print_counters` 1.0, state format 1) and the units `units/km-push.service` and
+  `units/km-push.timer`, installed as `sos-<instance>_km-push.*`: a dynamic user `sos-<instance>`, the settings in
+  `/etc/sos-adapter/instances/<instance>/env`, the spool in `/var/lib/sos-adapter-<instance>/`. The schedule is
+  unchanged (12:15, 21:15, 23:15).
+- The package holds `adapter.yaml` and the files it lists only.
+- The own installer (`install.sh`, `km-push-install`) is retired: sos-adapter installs, updates and rolls back the
+  adapter. README.md, "Moving a km-push-install installation to sos-adapter": the settings and the state are copied to
+  the instance, the old installation stays (disabled) for a rollback.
+- The adapter itself (`km-push.py`) is unchanged; its messages are those of 1.0.0.
+
 ## 1.0.1 — 2026-11-30
 
 - The installer never installs what the trust anchor has not signed: `install` verifies `SHA256SUMS.sig` and
@@ -15,7 +28,7 @@ of `README.md`.
 
 ## 1.0.0 — 2026-11-30
 
-- New target `KM_TARGET=integration`: the vendor-neutral function `core.print_counters` 1.0 (D-24) over HTTPS
+- New target `KM_TARGET=integration`: the vendor-neutral function `core.print_counters` 1.0 over HTTPS
   (`/api/integration/v1/core.print_counters/<SOS_INSTANCE>`, `X-Integration-Token`, its own credential `SOS_TOKEN`).
 - A file spool for the integration target: every reading is written atomically before it is sent, and deleted only
   after the host's acknowledgement; a refused or expired one moves to `failed/`. Bounded retry with a doubling wait,
@@ -36,5 +49,5 @@ of `README.md`.
 
 ## 0.x — 2026-10-05 … 2026-11-28
 
-The script before versioning (`tools/km/km-push.py` in the School OS repository): the legacy push to
+The script before versioning: the legacy push to
 `/api/nyomtatok/szamlalok`, the export import, two evening timers.

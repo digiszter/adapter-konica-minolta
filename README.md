@@ -1,14 +1,14 @@
 # km-push: the Konica Minolta print counter adapter of School OS
 
-A vendor adapter of School OS (D-24): it reads the per-user counters of Konica Minolta bizhub printers and pushes them
-to School OS. It is not part of the School OS product: it runs on a machine of the school LAN (the server does not reach
-the printers), from a systemd timer, Python 3.8+ with the standard library only. The function it feeds, its rules and
-its schema belong to School OS: `core.print_counters`, `docs/sos/PRINT-COUNTERS.md` in the School OS repository. It uses
-nothing of School OS but that documented HTTPS contract, and School OS needs nothing of this repository: it keeps a
-pinned copy of the host fixture (`tests/fixtures/host-fixture.json`) for its own host test.
+An external adapter of School OS: it reads the per-user counters of Konica Minolta bizhub printers and pushes them to
+School OS. It runs on a machine of the institution's network (the School OS server does not reach the printers), from a
+systemd timer, Python 3.8+ with the standard library only, installed and updated by
+[sos-adapter](https://github.com/digiszter/sos-adapter) from this repository's signed releases (`adapter.yaml`: adapter
+type `konica-minolta.print-counters`). The function it feeds, its rules and its schema belong to School OS
+(`core.print_counters`); the adapter uses nothing of School OS but that documented HTTPS contract.
 
-This repository is the adapter's only source: its version (`VERSION`, `CHANGELOG.md`), its tests and check (`ci.sh`),
-its CI and its signed releases. It is the reference for the later external adapters of School OS.
+This repository is the adapter's only source: its version (`VERSION`, `CHANGELOG.md`), its package manifest
+(`adapter.yaml`), its tests and check (`ci.sh`), its CI and its signed releases.
 
 ## What it does
 
@@ -37,19 +37,18 @@ cutover, and keep it when an address changes (`192.0.2.10=192.0.2.110`).
 
 ## Compatibility
 
-| km-push | Target | School OS side | School OS version |
+| km-push | Installed by | Target | School OS side |
 |---|---|---|---|
-| 1.0.x | `legacy` | `/api/nyomtatok/szamlalok` (the legacy endpoint) | every version since the printers' counters (2026-10-05) |
-| 1.0.x | `integration` | `core.print_counters` 1.0 (`config/integration_functions.php`), the D-24 envelope 1.0 | the commit that added the function (#1939, PR #1963) and later, until a major version of the function |
-| 0.x | `legacy` only | as above | as above |
+| 1.1.x | sos-adapter 0.1.4 or later (below 1.0.0) | `legacy`, `integration` | `/api/nyomtatok/szamlalok` (legacy); `core.print_counters` 1.0 |
+| 1.0.x | its own installer (`km-push-install`, retired) | `legacy`, `integration` | as above |
 
 A new minor version of `core.print_counters` (1.1, …) keeps working: the adapter sends `version: "1.0"`. The adapter's
 own version follows Semantic Versioning: a patch for fixes, a minor for new optional settings, a major for a changed
-default or a removed setting.
+default or a removed setting. Every 1.x reads and writes the same settings and the same state (state format 1).
 
 ## Settings
 
-`/etc/digiszter-km.env` (root, mode 600; `km-push.env.example`):
+`/etc/sos-adapter/instances/<instance>/env` (root, mode 600; sos-adapter puts `km-push.env.example` there at the first install and never writes over it):
 
 | Variable | Target | |
 |---|---|---|
@@ -67,21 +66,21 @@ School OS gets: the device, the account ids, their e-mail addresses on the print
 
 ## Spool and alerts (integration)
 
-- Every reading is written to `/var/lib/km-push/spool/` before it is sent: a temporary file, `fsync`, rename, `fsync`
+- Every reading is written to `/var/lib/sos-adapter-<instance>/spool/` before it is sent: a temporary file, `fsync`, rename, `fsync`
   of the directory. A half-written file is never sent (a leftover `.tmp` is removed at the next start).
 - The spool is sent oldest first, one message per request. `accepted` or `duplicate`: the file is deleted. A message
   keeps its id, so resending is always safe: one the host already took (the acknowledgement was lost) is a `duplicate`.
 - No answer, `503`, `429`, `5xx` or the outcome `transient`: up to `KM_SEND_ATTEMPTS` attempts with a doubling wait
   (10 s, 20 s, …), the host's `Retry-After` honoured; a wait over `KM_MAX_WAIT` (a maintenance or a restore asks for
   300 s) ends the sending of this run. Everything stays for the next run.
-- The host's wait is kept (`/var/lib/km-push/hold.json`, `hold_until` in `status.json`): a run before that time reads
+- The host's wait is kept (`/var/lib/sos-adapter-<instance>/hold.json`, `hold_until` in `status.json`): a run before that time reads
   and spools, but does not ask the host (alert); the first answer of the host after it clears the wait.
 - An answer that acknowledges another message id than the one sent is not the contract's: nothing is deleted, the
   sending stops, alert (the resend is a `duplicate` if the host had taken it).
 - `401`, `403`, `404`, `413`, `400`, a redirect: a setting or the binding is wrong (credential, instance, size, address): nothing is deleted,
   the sending stops, alert.
 - The outcome `permanent` or `uncertain` (e.g. a reading from the future: the machine's clock is ahead): the file moves
-  to `/var/lib/km-push/failed/` with a `.reason` file, alert.
+  to `/var/lib/sos-adapter-<instance>/failed/` with a `.reason` file, alert.
 - A full spool (`KM_SPOOL_MAX_ITEMS`, `KM_SPOOL_MAX_BYTES`) refuses the new reading, a full disk loses it: alert, and
   no unsent reading is deleted for it. The next run reads the printer again: the totals are not lost, only that run's
   reading.
@@ -91,114 +90,115 @@ Every alert is an `ALERT:` line on stderr (in the journal), the exit code 1 (the
 installation can notify) and a line of `status.json`. Items in `failed/` keep alerting on every run until the operator
 acts.
 
-**Failed items.** `sudo ls /var/lib/km-push/failed/` and `sudo cat /var/lib/km-push/failed/*.reason`. After fixing the
-cause, move an item back to send it again (`sudo mv /var/lib/km-push/failed/<name>.json /var/lib/km-push/spool/`); delete
+**Failed items.** `sudo ls /var/lib/sos-adapter-<instance>/failed/` and `sudo cat /var/lib/sos-adapter-<instance>/failed/*.reason`. After fixing the
+cause, move an item back to send it again (`sudo mv /var/lib/sos-adapter-<instance>/failed/<name>.json /var/lib/sos-adapter-<instance>/spool/`); delete
 it, with its `.reason`, only if it must not reach School OS.
 
-## Install, upgrade, rollback
+## Install
 
-A LAN machine installs only from a published, signed release package (`km-push-X.Y.Z.tar.gz`): no source checkout, no
-build. The installer (`install.sh` in the package, then `/usr/local/sbin/km-push-install`) keeps the program apart from
-everything that is the installation's:
+sos-adapter installs the adapter as an instance of a host: the host's deployment manifest names the instance, its
+School OS binding and the pinned release (version and package digest), e.g.
 
-| What | Where | Written by the installer |
-|---|---|---|
-| the program, one directory per version | `/opt/km-push/releases/X.Y.Z/` (`current`, `previous`: links) | once per version, never changed after |
-| the command | `/usr/local/bin/km-push.py` → `/opt/km-push/current/km-push.py` | a link |
-| the service | `/etc/systemd/system/km-push.service` | the active version's own unit |
-| the schedule | `/etc/systemd/system/km-push.timer` (or its drop-ins) | only if there is none: a local timer is never replaced |
-| the settings and secrets | `/etc/digiszter-km.env` (root, 600) | only if there is none (the example, timer not enabled) |
-| the release trust anchor | `/etc/km-push/allowed_signers` (root, 644) | never: the operator places it from this repository |
-| the download token | `/etc/km-push/github-token` (root, 600) | never |
-| the spool, `failed/`, `status.json`, `hold.json` | `/var/lib/km-push/` (systemd's state directory, the unit's own user) | never |
-
-Every command can be run again: a version already installed is left as it is (a package that differs from an installed
-version of the same number is refused), the active version is not switched again, `daemon-reload` runs only when a unit
-changed.
-
-### The download right
-
-The repository is private. The LAN machine reads its releases with a fine-grained personal access token that can only
-read this repository: resource owner the organisation, *Only select repositories*: this one, permission *Contents:
-Read-only* (the release assets need nothing more), an expiry date. It cannot write anywhere, and it is the only GitHub
-credential on the machine. Put it in place:
-
-```sh
-sudo install -d -m 755 /etc/km-push
-sudo sh -c 'umask 077; cat > /etc/km-push/github-token'   # paste the token, Enter, Ctrl-D
+```yaml
+instances:
+  printers:
+    adapter: konica-minolta.print-counters
+    binding: core.print_counters/km
+    repository: digiszter/adapter-konica-minolta
+    version: 1.1.0
+    digest: sha256:<sha256 of km-push-1.1.0.tar.gz>
 ```
 
-Without a token (or when the machine must not reach GitHub) download the three files of the release elsewhere
-(`gh release download vX.Y.Z -R digiszter/adapter-konica-minolta`), copy them to the machine, and install them with
-`km-push-install install DIR` (below): the same verification runs there.
-
-### The trust anchor
-
-`allowed_signers` of this repository names the release key. Copy it to the machine once, from the repository (never
-from a release: a package cannot vouch for itself), and compare the key's fingerprint with the one below:
+The trust anchor is this repository's `allowed_signers`, placed once by the operator (never from a release) and
+compared with the key's fingerprint:
 
 ```sh
-sudo install -d -m 755 /etc/km-push
-sudo install -m 644 allowed_signers /etc/km-push/allowed_signers
-awk '{print $3, $4}' /etc/km-push/allowed_signers | ssh-keygen -lf -   # SHA256:sbb7fbkRf7G1sYc5YE5M7swvYGK3uu4xLTtLxvdGzRo
+sudo install -m 644 allowed_signers /etc/sos-adapter/trust/digiszter__adapter-konica-minolta.allowed_signers
+awk '{print $3, $4}' /etc/sos-adapter/trust/digiszter__adapter-konica-minolta.allowed_signers | ssh-keygen -lf -
+# SHA256:sbb7fbkRf7G1sYc5YE5M7swvYGK3uu4xLTtLxvdGzRo
 ```
 
-### First install or upgrade
-
-The installer never installs what the trust anchor has not signed: `install` checks `SHA256SUMS.sig` and `SHA256SUMS`
-itself and installs the files of the verified archive. A failed check stops it before anything changes.
-
-With the token and the trust anchor in place, once the installer is there (1.0.1 or later):
+A first install on a machine without the adapter:
 
 ```sh
-sudo km-push-install fetch X.Y.Z     # download, verify (signature, checksums), install, activate
-sudo km-push-install status
+sudo sos-adapter printers install                       # the program, the units, the example settings
+sudoedit /etc/sos-adapter/instances/printers/env        # "Settings"
+sudo sos-adapter printers install                       # settings complete: the timer is enabled
+sudo sos-adapter printers validate
 ```
 
-Without the token: download the three files of the release elsewhere, copy them to the machine into a new, empty
-directory, and let the installed installer verify and install them:
+An update is a merged pull request of the deployment repository, then on the machine `sos-adapter printers update
+plan` and `update apply`; `sos-adapter printers rollback` goes back to the former version. sos-adapter waits for a
+running collection (up to 15 minutes, `state.stop_timeout`) before it switches. The settings, the spool and a local
+drop-in of the timer (`systemctl edit sos-printers_km-push.timer`) stay as they are.
+
+| What | Where |
+|---|---|
+| the program, one directory per version | `/opt/sos-adapter/adapters/<instance>/releases/X.Y.Z/` (`current`, `previous`) |
+| the units | `/etc/systemd/system/sos-<instance>_km-push.service`, `sos-<instance>_km-push.timer` (12:15, 21:15, 23:15) |
+| the settings and secrets | `/etc/sos-adapter/instances/<instance>/env` (root, 600) |
+| the spool, `failed/`, `status.json`, `hold.json` | `/var/lib/sos-adapter-<instance>/` (systemd's state directory, the unit's own user) |
+
+### Manual runs
+
+A manual command runs as the unit's own user, with its settings and its state directory:
 
 ```sh
-sudo km-push-install install /path/to/that/directory
+i=printers   # the instance id
+sudo systemctl start sos-${i}_km-push.service && sudo sos-adapter $i logs -n 20     # a run now
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/sos-adapter/instances/$i/env -p DynamicUser=yes -p User=sos-$i \
+  -p StateDirectory=sos-adapter-$i python3 /opt/sos-adapter/adapters/$i/current/km-push.py --status   # or --flush, --dry-run
 ```
 
-The first time (no installer on the machine, or an installer before 1.0.1): in that directory, one command chain, so a
-failed verification stops it (the installer then checks the same files once more):
+"…: N users stored" per printer on the legacy target, `accepted` on the integration target.
+
+## Moving a km-push-install installation to sos-adapter
+
+The 1.0.x releases installed themselves (`km-push-install`): `/opt/km-push/`, `/etc/digiszter-km.env`, `/etc/km-push/`,
+`/var/lib/km-push/`, `km-push.service` and `km-push.timer`. That installer is retired: 1.1.0 and later are installed by
+sos-adapter only. The move copies the settings and the state to the instance and leaves the old installation as it is
+(disabled), for a rollback. Nothing is rotated: the same settings, credentials, printer ids and binding.
+
+Before: sos-adapter is on the machine (its README, "Bootstrap"), the deployment manifest pins the instance (above, with
+the binding the old settings send to: `SOS_INSTANCE`), and the trust anchor is in place (the same key as
+`/etc/km-push/allowed_signers`). As root, at a time no run is due:
 
 ```sh
-ssh-keygen -Y verify -f /etc/km-push/allowed_signers -I release@adapter-konica-minolta -n file \
-    -s SHA256SUMS.sig < SHA256SUMS \
-  && sha256sum --check --strict SHA256SUMS \
-  && tar xzf km-push-X.Y.Z.tar.gz \
-  && sudo sh km-push-X.Y.Z/install.sh
+i=printers                                              # the instance id of the deployment manifest
+sos-adapter $i update plan                              # read-only: the release verified, the steps
+systemctl disable --now km-push.timer                   # the old schedule ends: never two timers
+while [ "$(systemctl show -p ActiveState --value km-push.service)" = activating ]; do sleep 5; done
+install -d -m 700 /etc/sos-adapter/instances/$i
+install -m 600 /etc/digiszter-km.env /etc/sos-adapter/instances/$i/env
+cp -a -T /var/lib/private/km-push /var/lib/private/sos-adapter-$i   # the spool, failed/, status.json, hold.json
+chown -R --reference=/var/lib/private/sos-adapter-$i /var/lib/private/sos-adapter-$i
+sos-adapter $i install                                  # settings complete: the timer is enabled
+sos-adapter $i validate
+systemctl list-timers 'km-push*' "sos-${i}_*"           # only sos-<instance>_km-push.timer
+rm /usr/local/sbin/km-push-install                      # no second way to install (each release keeps its copy)
 ```
 
-On a machine without the adapter, the installer puts the example settings in `/etc/digiszter-km.env` and installs the
-timer, but does not enable it: fill in the settings ("Settings"), then `sudo systemctl enable --now km-push.timer`.
+Then a run (`systemctl start sos-${i}_km-push.service`, "Manual runs") shows `accepted` per printer. The same
+commands move it again after a rollback (below): the old state is copied over the instance's, and the copied files get
+the owner of the instance's state directory. A local schedule of the old timer (other times than 12:15, 21:15, 23:15)
+goes into a drop-in of the new one.
 
-An upgrade keeps the settings, the timer and its schedule, the spool, and the former version (for a rollback). From
-0.x (a plain `/usr/local/bin/km-push.py`), the old script and its unit file become the installed version `0.x`. The
-environment file stays as it is: without `KM_TARGET` the target is `legacy`, the same requests as before.
+A failed `install` changes nothing of the old installation: `systemctl enable --now km-push.timer` takes it back.
 
-Check after an install: `sudo systemctl start km-push.service; journalctl -u km-push -n 20` ("…: N users stored" per
-printer on the legacy target, `accepted` on the integration target) and `km-push-install status`. A manual command runs
-as the unit's own user, with its settings and its state directory:
+**Rollback to the old installation**, as root:
 
 ```sh
-sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/digiszter-km.env -p DynamicUser=yes -p User=km-push \
-  -p StateDirectory=km-push python3 /usr/local/bin/km-push.py --status    # or --flush, --dry-run
+i=printers
+sos-adapter $i uninstall                                # the units and the program; the settings and state stay
+cp -a /var/lib/private/sos-adapter-$i/spool/. /var/lib/private/km-push/spool/     # what was not sent yet
+chown -R --reference=/var/lib/private/km-push /var/lib/private/km-push/spool
+systemctl enable --now km-push.timer
 ```
 
-### Rollback
-
-```sh
-sudo km-push-install activate previous    # or a version: km-push-install activate 0.x
-sudo km-push-install activate X.Y.Z       # forward again
-```
-
-It switches the program and its unit, nothing else: the settings, the timer and the spool stay. A version that can no
-longer read the settings (a newer setting it does not know is ignored; a target it does not know is a settings error)
-fails the run, alerting, and loses nothing: the spool waits for the next version.
+A changed setting of the instance (`/etc/sos-adapter/instances/<instance>/env`) goes back into `/etc/digiszter-km.env`
+by hand. A message sent twice (from both spools) is a `duplicate` in School OS. Once no rollback is needed, the old
+installation can be removed: `/opt/km-push/`, `/usr/local/bin/km-push.py`, `/etc/digiszter-km.env`, `/etc/km-push/`,
+`/var/lib/private/km-push` (and its link `/var/lib/km-push`), `/etc/systemd/system/km-push.service`, `km-push.timer`.
 
 ## Cutover to `core.print_counters`
 
@@ -219,8 +219,8 @@ The order matters: School OS first, then the adapter.
            networks: [192.0.2.0/24]   # the LAN machine's network, if its address is fixed
    ```
 
-2. The adapter: in `/etc/digiszter-km.env` set `KM_TARGET=integration`, `SOS_INSTANCE=km`, `SOS_TOKEN=<the secret>`; keep
-   `DIGISZTER_TOKEN` for a rollback. Then `sudo systemctl start km-push.service` and `journalctl -u km-push`: one
+2. The adapter: in `/etc/sos-adapter/instances/<instance>/env` set `KM_TARGET=integration`, `SOS_INSTANCE=km`, `SOS_TOKEN=<the secret>`; keep
+   `DIGISZTER_TOKEN` for a rollback. Then `sudo systemctl start sos-<instance>_km-push.service` and `sudo sos-adapter <instance> logs`: one
    `km:<device>:<time>: accepted` per printer, `sent: N accepted`.
 3. School OS, Admin → Nyomtatók: the printers' last data is the run's time. From the first accepted reading the printer
    belongs to the instance: the legacy endpoint answers `400` for it while the binding is on.
@@ -230,9 +230,9 @@ once the binding is on); a binding without the adapter switched changes nothing.
 
 ## Rollback to the legacy endpoint
 
-1. Send what the spool holds, if School OS takes it (`--flush` through `systemd-run`, as `--status` above).
+1. Send what the spool holds, if School OS takes it (`--flush` through `systemd-run`, "Manual runs").
 2. School OS: switch the binding off (`enabled: false`). From then on the legacy push takes the printers back.
-3. The adapter: `KM_TARGET=legacy` in `/etc/digiszter-km.env`; the next run uses the legacy endpoint.
+3. The adapter: `KM_TARGET=legacy` in `/etc/sos-adapter/instances/<instance>/env`; the next run uses the legacy endpoint.
 
 What stays in the spool after a rollback is sent at the next cutover (a reading older than the newer ones of its day
 changes nothing in School OS). In the wrong order (the adapter first) the legacy push gets `400` for the printers while
@@ -246,16 +246,20 @@ values from before the first run. With the integration target it keeps the expor
 loaded twice is a duplicate:
 
 ```sh
-sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/digiszter-km.env -p DynamicUser=yes -p User=km-push \
-  -p StateDirectory=km-push python3 /usr/local/bin/km-push.py --import - --printer 192.0.2.10 < 360i_SERIAL_UC_20260930.txt
+i=printers   # the instance id
+sudo systemd-run --wait --pipe -p EnvironmentFile=/etc/sos-adapter/instances/$i/env -p DynamicUser=yes -p User=sos-$i \
+  -p StateDirectory=sos-adapter-$i python3 /opt/sos-adapter/adapters/$i/current/km-push.py \
+  --import - --printer 192.0.2.10 < 360i_SERIAL_UC_20260930.txt
 ```
 
 ## Backup and restore
 
-What the LAN machine keeps for the adapter, for its own backup: `/etc/digiszter-km.env` (secrets), the two unit files and
-the timer's drop-ins, `/etc/km-push/` (the trust anchor, the download token), `/var/lib/km-push/` (the spool, `failed/`,
-`status.json`, `hold.json`). The program itself is the release package. Nothing of it is in the School OS backup. While School OS is in maintenance or restore mode it answers `503` with `Retry-After`: the readings stay in the
-spool and go after the reopening; one the restored School OS already had is a `duplicate`, an older one changes nothing.
+What the machine keeps for the adapter, for its own backup: `/etc/sos-adapter/instances/<instance>/env` (secrets),
+`/etc/sos-adapter/trust/` and the download token, a local drop-in of the timer, `/var/lib/sos-adapter-<instance>/` (the
+spool, `failed/`, `status.json`, `hold.json`). The program itself is the release package. Nothing of it is in the
+School OS backup. While School OS is in maintenance or restore mode it answers `503` with `Retry-After`: the readings
+stay in the spool and go after the reopening; one the restored School OS already had is a `duplicate`, an older one
+changes nothing.
 
 ## Read path (bizhub 300i/360i/C360i, Web Connection `/wcd/`)
 
@@ -269,7 +273,7 @@ spool and go after the reopening; one the restored School OS already had is a `d
 
 A release is the tag `vX.Y.Z` on a commit of `main` whose `VERSION` and first `CHANGELOG.md` entry are `X.Y.Z`
 (`.github/workflows/release.yml`): the package is built by `./ci.sh dist` (a reproducible archive: the same commit gives
-the same bytes), `SHA256SUMS` is signed with the release key, and the GitHub Release gets three files:
+the same bytes; `adapter.yaml` and the files it lists, nothing else), `SHA256SUMS` is signed with the release key, and the GitHub Release gets three files:
 `km-push-X.Y.Z.tar.gz`, `SHA256SUMS`, `SHA256SUMS.sig`. A published version is never replaced.
 
 The signature is an SSH signature (`ssh-keygen -Y sign`, namespace `file`, principal
@@ -290,21 +294,19 @@ name and workflow to the public transparency log; it can be added when the repos
 
 ## Development
 
-- `./ci.sh`: the version is the same in `VERSION`, `km-push.py` and `CHANGELOG.md`; the tests pass (`tests/`: a fake
-  printer and a fake School OS on the loopback: the targets, the mapping, the spool, the outages, the lost
-  acknowledgement, the refusals, the limits, the import, no secret in the output; the installer on a scratch root with a
-  fake release server; no installation's address, host or e-mail in the repository). CI (`.github/workflows/ci.yml`)
-  runs it on Python 3.8 and a current Python 3 for every pull request and on `main`, the latter also building the package
-  and running `shellcheck`.
+- `./ci.sh`: the version is the same in `VERSION`, `km-push.py`, `adapter.yaml` and `CHANGELOG.md`; the tests pass
+  (`tests/`: a fake printer and a fake School OS on the loopback: the targets, the mapping, the spool, the outages, the
+  lost acknowledgement, the refusals, the limits, the import, no secret in the output; the package manifest and the
+  units; no installation's address, host or e-mail in the repository). With `SOS_ADAPTER=<path of the sos-adapter
+  script>` sos-adapter itself checks the manifest and the rendered units too. CI (`.github/workflows/ci.yml`) runs it
+  on Python 3.8 and a current Python 3 for every pull request and on `main`, the latter also building the package and
+  running `shellcheck`.
 - `tests/fixtures/host-fixture.json`: what both targets send for one synthetic reading and one export, generated by the
-  tests (`KM_UPDATE_FIXTURES=1 ./ci.sh`; a stale file fails the check). School OS keeps a pinned copy of it with the
-  version it came from (`tests/PrintCounterKmAdapterTest.php` there): when the messages change, the School OS side takes
-  the new copy in its own pull request.
-- A release: `VERSION`, `km-push.py`'s `VERSION` and a `CHANGELOG.md` entry in a pull request; after its merge, the tag
-  `vX.Y.Z` on that commit of `main` ("Releases").
+  tests (`KM_UPDATE_FIXTURES=1 ./ci.sh`; a stale file fails the check). School OS keeps a pinned copy of it for its own
+  host test: when the messages change, the School OS side takes the new copy.
+- A release: `VERSION`, `km-push.py`'s `VERSION`, `adapter.yaml`'s `version` and `check.expect`, and a `CHANGELOG.md`
+  entry in a pull request; after its merge, the tag `vX.Y.Z` on that commit of `main` ("Releases").
 
-## Origin and licence
+## Licence
 
-The adapter was written by Frank Tamás as part of School OS (Digiszter, its directory `tools/km`) and moved here without
-its history: this repository starts from a clean export, so nothing of an installation (addresses, hosts, names) from
-the earlier history comes with it. The licence is unchanged: see `LICENSE`.
+See `LICENSE`.
