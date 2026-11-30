@@ -19,8 +19,10 @@ python3 -B -m unittest discover -s tests
 if [ "${1:-}" = dist ]; then
     out=${2:?usage: ./ci.sh dist DIR}
     mkdir -p "$out"
-    # A reproducible archive: fixed order, owner and time, so the same commit gives the same bytes.
-    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00:00Z' --exclude='__pycache__' \
+    # A reproducible archive: fixed order, owner, mode and time, so the same commit gives the same bytes (whatever the
+    # checkout's umask).
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' --mtime='2000-01-01 00:00:00Z' \
+        --exclude='__pycache__' \
         --transform "s,^,km-push-$version/," -cf - \
         VERSION CHANGELOG.md README.md LICENSE km-push.py km-push.service km-push.timer km-push.env.example install.sh \
         allowed_signers ci.sh tests \

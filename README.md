@@ -140,7 +140,7 @@ from a release: a package cannot vouch for itself), and compare the key's finger
 ```sh
 sudo install -d -m 755 /etc/km-push
 sudo install -m 644 allowed_signers /etc/km-push/allowed_signers
-ssh-keygen -lf /etc/km-push/allowed_signers   # SHA256:sbb7fbkRf7G1sYc5YE5M7swvYGK3uu4xLTtLxvdGzRo
+awk '{print $3, $4}' /etc/km-push/allowed_signers | ssh-keygen -lf -   # SHA256:sbb7fbkRf7G1sYc5YE5M7swvYGK3uu4xLTtLxvdGzRo
 ```
 
 ### First install or upgrade
