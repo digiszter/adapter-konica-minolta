@@ -1,5 +1,5 @@
 # The adapter's check on every pull request and on main: ./ci.sh (the version, the tests, the host fixture) on Python
-# 3.8, the oldest one supported (an Ubuntu 20.04 LAN machine), and on a current Python 3, which also builds the release
+# 3.8, the oldest one supported (e.g. Ubuntu 20.04), and on a current Python 3, which also builds the release
 # package and lints the shell scripts. A tag runs release.yml only: it does not test the same commit twice here.
 # Every action is pinned to a commit.
 name: ci

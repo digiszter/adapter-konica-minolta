@@ -1,7 +1,6 @@
 # Changelog: km-push, the Konica Minolta print counter adapter
 
-The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in the compatibility matrix
-of `README.md`.
+The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in `README.md`, "Compatibility".
 
 ## 1.1.0 — 2026-11-30
 
@@ -12,8 +11,8 @@ of `README.md`.
   unchanged (12:15, 21:15, 23:15).
 - The package holds `adapter.yaml` and the files it lists only.
 - The own installer (`install.sh`, `km-push-install`) is retired: sos-adapter installs, updates and rolls back the
-  adapter. README.md, "Moving a km-push-install installation to sos-adapter": the settings and the state are copied to
-  the instance, the old installation stays (disabled) for a rollback.
+  adapter. A move copies the settings and the state to the instance; the old installation stays (disabled) for a
+  rollback.
 - The adapter itself (`km-push.py`) is unchanged; its messages are those of 1.0.0.
 
 ## 1.0.1 — 2026-11-30

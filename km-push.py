@@ -9,7 +9,7 @@ stops the others.
 
 Two targets (KM_TARGET), one source:
 
-  legacy       (default, the behaviour of the 0.x script) POST /api/nyomtatok/szamlalok with X-Digiszter-Token,
+  legacy       (default) POST /api/nyomtatok/szamlalok with X-Digiszter-Token,
                one snapshot per printer, no spool: a run that cannot send loses that run's snapshot.
   integration  the vendor-neutral function core.print_counters 1.0 (documented by School OS):
                POST /api/integration/v1/core.print_counters/<SOS_INSTANCE> with X-Integration-Token, its own
