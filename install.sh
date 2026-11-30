@@ -3,11 +3,16 @@
 # and verify a release. README.md, "Install, upgrade, rollback". Every command can be run again: what is already in
 # place is left as it is.
 #
-#   sudo ./install.sh [install]        install this (extracted, verified) package and make it the active version
-#   sudo km-push-install fetch 1.2.3   download release 1.2.3 (read-only token), verify it, then install it
+#   sudo km-push-install install DIR   verify the release in DIR (km-push-X.Y.Z.tar.gz, SHA256SUMS, SHA256SUMS.sig),
+#                                      then install it and make it the active version
+#   sudo ./install.sh                  the same from an extracted package: DIR is the directory around it
+#   sudo km-push-install fetch 1.2.3   download release 1.2.3 (read-only token), then install it as above
 #   sudo km-push-install verify DIR    check SHA256SUMS.sig and SHA256SUMS of a downloaded release in DIR
 #   sudo km-push-install activate V    make the installed version V (or: previous) the active one: a rollback
 #   km-push-install status             the active and the installed versions, the units, the settings files
+#
+# Nothing is installed that the trust anchor has not vouched for: install verifies the signature and the checksums
+# itself, and installs the files of the verified archive, never the extracted files it was started from.
 #
 # The layout: the program in /opt/km-push/releases/<version>/ (never changed once installed), /opt/km-push/current and
 # /opt/km-push/previous point at one of them, /usr/local/bin/km-push.py at current/km-push.py. Outside the program:
@@ -78,10 +83,21 @@ same_package() {
 
 install_package() {
     need_root
-    here=$(cd "$(dirname "$0")" && pwd)
-    [ -f "$here/VERSION" ] || die "install runs from an extracted package (./install.sh), or use: km-push-install fetch VERSION"
-    version=$(cat "$here/VERSION")
-    printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "VERSION: not a version: $version"
+    release=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+    for f in SHA256SUMS SHA256SUMS.sig; do
+        [ -f "$release/$f" ] || die "no $f in $release: install DIR, the directory of the release's three files (km-push-X.Y.Z.tar.gz, SHA256SUMS, SHA256SUMS.sig)"
+    done
+    verify "$release"
+    archive=$(sed -n 's/^[0-9a-f]\{64\}  \(km-push-[0-9]*\.[0-9]*\.[0-9]*\.tar\.gz\)$/\1/p' "$release/SHA256SUMS")
+    [ "$(printf '%s\n' "$archive" | grep -c .)" = 1 ] || die "SHA256SUMS does not name exactly one package km-push-X.Y.Z.tar.gz"
+    version=${archive#km-push-}
+    version=${version%.tar.gz}
+    mkdir -p "$CACHE"
+    work=$(mktemp -d "$CACHE/.install.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    tar -xzf "$release/$archive" -C "$work" --no-same-owner
+    here=$work/km-push-$version
+    grep -qx "$version" "$here/VERSION" 2>/dev/null || die "$archive is not the package of km-push $version"
     for f in $FILES; do
         [ -f "$here/$f" ] || die "$f is missing from the package"
     done
@@ -205,11 +221,10 @@ fetch() {
     rm -f "$dir.part/.auth" "$dir.part/release.json"
     verify "$dir.part"
     grep -q " km-push-$version.tar.gz\$" "$dir.part/SHA256SUMS" || die "SHA256SUMS does not name km-push-$version.tar.gz"
-    tar -xzf "$dir.part/km-push-$version.tar.gz" -C "$dir.part" --no-same-owner
     rm -rf "$dir"
     mv -T "$dir.part" "$dir"
     say "release $version downloaded and verified ($dir)"
-    sh "$dir/km-push-$version/install.sh" install
+    install_package "$dir"
 }
 
 status() {
@@ -230,7 +245,7 @@ status() {
 }
 
 case ${1:-install} in
-    install) install_package ;;
+    install) install_package "${2:-}" ;;
     activate) activate "${2:?usage: km-push-install activate VERSION}" ;;
     fetch) fetch "${2:?usage: km-push-install fetch VERSION}" ;;
     verify) verify "${2:?usage: km-push-install verify DIR}" ;;

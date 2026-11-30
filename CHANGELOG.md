@@ -3,6 +3,16 @@
 The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in the compatibility matrix
 of `README.md`.
 
+## 1.0.1 — 2026-11-30
+
+- The installer never installs what the trust anchor has not signed: `install` verifies `SHA256SUMS.sig` and
+  `SHA256SUMS` itself and installs the files of the verified archive, not the extracted files it was started from
+  (1.0.0 installed an extracted package without a check, so a manual install went on after a failed verification).
+  `km-push-install install DIR` installs a downloaded release directory; `fetch` installs through it.
+- The README's manual way is one command chain: a failed step stops it.
+- The package's file modes are fixed (the same commit gives the same bytes whatever the umask).
+- The adapter itself (`km-push.py`) is unchanged; its messages are those of 1.0.0.
+
 ## 1.0.0 — 2026-11-30
 
 - New target `KM_TARGET=integration`: the vendor-neutral function `core.print_counters` 1.0 (D-24) over HTTPS

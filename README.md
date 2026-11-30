@@ -129,8 +129,8 @@ sudo sh -c 'umask 077; cat > /etc/km-push/github-token'   # paste the token, Ent
 ```
 
 Without a token (or when the machine must not reach GitHub) download the three files of the release elsewhere
-(`gh release download vX.Y.Z -R digiszter/adapter-konica-minolta`), copy them to the machine, and use the manual way
-below: the same verification runs there.
+(`gh release download vX.Y.Z -R digiszter/adapter-konica-minolta`), copy them to the machine, and install them with
+`km-push-install install DIR` (below): the same verification runs there.
 
 ### The trust anchor
 
@@ -145,19 +145,32 @@ awk '{print $3, $4}' /etc/km-push/allowed_signers | ssh-keygen -lf -   # SHA256:
 
 ### First install or upgrade
 
-With the token and the trust anchor in place, once the installer is there (any 1.x):
+The installer never installs what the trust anchor has not signed: `install` checks `SHA256SUMS.sig` and `SHA256SUMS`
+itself and installs the files of the verified archive. A failed check stops it before anything changes.
+
+With the token and the trust anchor in place, once the installer is there (1.0.1 or later):
 
 ```sh
 sudo km-push-install fetch X.Y.Z     # download, verify (signature, checksums), install, activate
 sudo km-push-install status
 ```
 
-The first time, or without the token: in a new, empty directory with the three files of the release
+Without the token: download the three files of the release elsewhere, copy them to the machine into a new, empty
+directory, and let the installed installer verify and install them:
+
+```sh
+sudo km-push-install install /path/to/that/directory
+```
+
+The first time (no installer on the machine, or an installer before 1.0.1): in that directory, one command chain, so a
+failed verification stops it (the installer then checks the same files once more):
 
 ```sh
 ssh-keygen -Y verify -f /etc/km-push/allowed_signers -I release@adapter-konica-minolta -n file \
-    -s SHA256SUMS.sig < SHA256SUMS && sha256sum --check --strict SHA256SUMS
-tar xzf km-push-X.Y.Z.tar.gz && sudo sh km-push-X.Y.Z/install.sh
+    -s SHA256SUMS.sig < SHA256SUMS \
+  && sha256sum --check --strict SHA256SUMS \
+  && tar xzf km-push-X.Y.Z.tar.gz \
+  && sudo sh km-push-X.Y.Z/install.sh
 ```
 
 On a machine without the adapter, the installer puts the example settings in `/etc/digiszter-km.env` and installs the

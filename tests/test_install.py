@@ -1,6 +1,7 @@
 """The installer (install.sh) on a scratch root: KM_INSTALL_ROOT stands for /, a fake systemctl records its calls, and a
 fake release server on the loopback serves a signed release. Install, upgrade from the 0.x script, rerun, rollback and
-forward, fetch with the signature check: what each one changes, and that a rerun changes nothing."""
+forward, fetch, and the signature check of every install: what each one changes, that a rerun changes nothing, and that
+nothing the trust anchor did not sign is installed."""
 
 import hashlib
 import io
@@ -104,6 +105,8 @@ class InstallTest(unittest.TestCase):
         self.systemctl = os.path.join(self.dir, "systemctl")
         write(self.systemctl, ("#!/bin/sh\necho \"$*\" >> %s\n" % self.calls).encode(), 0o755)
         self.version = read(os.path.join(REPO, "VERSION")).decode().strip()
+        self.signer = self.key("release")
+        self.trust(self.signer)
 
     def tearDown(self):
         shutil.rmtree(self.dir)
@@ -111,10 +114,9 @@ class InstallTest(unittest.TestCase):
     def path(self, *parts):
         return os.path.join(self.root, *parts)
 
-    def package(self, version=None, extra=b""):
-        """An extracted release package of `version` (the repository's files, the version changed if asked)."""
-        version = version or self.version
-        dest = os.path.join(self.dir, "pkg-%s-%d" % (version, len(os.listdir(self.dir))), "km-push-" + version)
+    def files(self, version, extra=b""):
+        """The package's files of `version` (the repository's, the version changed if asked) in a new directory."""
+        dest = os.path.join(self.dir, "files-%s-%d" % (version, len(os.listdir(self.dir))), "km-push-" + version)
         os.makedirs(dest)
         for name in FILES:
             data = read(os.path.join(REPO, name))
@@ -124,6 +126,41 @@ class InstallTest(unittest.TestCase):
                 data = data.replace(('VERSION = "%s"' % self.version).encode(), ('VERSION = "%s"' % version).encode()) + extra
             write(os.path.join(dest, name), data, 0o755 if name in ("km-push.py", "install.sh") else 0o644)
         return dest
+
+    def assets(self, version, key=None, extra=b"", tamper=False):
+        """A release's three files: the archive, SHA256SUMS and its signature by `key` (the release key by default); and
+        the directory of the package's files (what extracting the archive gives)."""
+        files = self.files(version, extra)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            tar.add(files, arcname="km-push-" + version)
+        archive = buf.getvalue()
+        sums = ("%s  km-push-%s.tar.gz\n" % (hashlib.sha256(archive).hexdigest(), version)).encode()
+        sums_path = os.path.join(os.path.dirname(files), "SHA256SUMS")
+        write(sums_path, sums)
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", key or self.signer, "-n", "file", sums_path], check=True)
+        if tamper:
+            archive = archive[:-1] + bytes([archive[-1] ^ 1])
+        return {"km-push-%s.tar.gz" % version: archive, "SHA256SUMS": sums, "SHA256SUMS.sig": read(sums_path + ".sig")}, files
+
+    def package(self, version=None, **kwargs):
+        """A downloaded release in a directory of its own, extracted there as README.md says: the extracted package."""
+        version = version or self.version
+        release = os.path.join(self.dir, "release-%s-%d" % (version, len(os.listdir(self.dir))))
+        assets, files = self.assets(version, **kwargs)
+        for name, data in assets.items():
+            write(os.path.join(release, name), data)
+        shutil.copytree(files, os.path.join(release, "km-push-" + version))   # a changed archive does not extract
+        return os.path.join(release, "km-push-" + version)
+
+    def key(self, name):
+        path = os.path.join(self.dir, name)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path], check=True)
+        return path
+
+    def trust(self, key):
+        write(self.path("etc/km-push/allowed_signers"),
+              ('release@adapter-konica-minolta namespaces="file" %s\n' % " ".join(read(key + ".pub").decode().split()[:2])).encode())
 
     def run_install(self, script, *argv, **env):
         full = dict(os.environ, KM_INSTALL_ROOT=self.root, KM_SYSTEMCTL=self.systemctl, KM_PYTHON=sys.executable, **env)
@@ -241,38 +278,71 @@ class InstallTest(unittest.TestCase):
         code, out = self.run_install(self.path("usr/local/sbin/km-push-install"), "activate", "../x")
         self.assertEqual(1, code)
 
+    # --- the signature check of every install --------------------------------------------------------------------------
+
+    def test_a_package_without_a_valid_signature_is_never_installed(self):
+        other = self.key("other")
+        cases = [
+            ("signed by another key", self.package(key=other), "not signed by a release key"),
+            ("a changed archive", self.package(tamper=True), "does not match"),
+        ]
+        bad_signature = self.package()
+        write(os.path.join(os.path.dirname(bad_signature), "SHA256SUMS.sig"), b"-----BEGIN SSH SIGNATURE-----\nbroken\n")
+        cases.append(("a broken signature", bad_signature, "not signed by a release key"))
+        no_signature = self.package()
+        os.remove(os.path.join(os.path.dirname(no_signature), "SHA256SUMS.sig"))
+        cases.append(("no signature", no_signature, "no SHA256SUMS.sig"))
+        for what, package, message in cases:
+            with self.subTest(what):
+                code, out = self.install(package)
+                self.assertEqual(1, code, out)
+                self.assertIn(message, out)
+                self.assertEqual({}, tree(self.path("opt")) if os.path.exists(self.path("opt")) else {}, "nothing installed")
+                self.assertFalse(os.path.exists(self.path("usr/local/bin/km-push.py")))
+        os.remove(self.path("etc/km-push/allowed_signers"))
+        code, out = self.install(self.package())
+        self.assertEqual(1, code, out)
+        self.assertIn("no trust anchor", out)
+
+    def test_the_verified_archive_is_installed_not_the_extracted_files(self):
+        package = self.package()
+        with open(os.path.join(package, "km-push.py"), "ab") as handle:
+            handle.write(b"# changed after the extraction\n")
+        code, out = self.install(package)
+        self.assertEqual(0, code, out)
+        self.assertEqual(read(os.path.join(REPO, "km-push.py")), read(self.path("opt/km-push/current/km-push.py")))
+
+    def test_the_installed_installer_installs_a_release_directory(self):
+        self.old_installation()
+        self.install(self.package())
+        tool = self.path("usr/local/sbin/km-push-install")
+        code, out = self.run_install(tool, "install")
+        self.assertEqual(1, code, out)
+        self.assertIn("install DIR", out)
+        upgrade = os.path.dirname(self.package("9.9.9"))
+        shutil.rmtree(os.path.join(upgrade, "km-push-9.9.9"))   # not extracted: the installer needs only the three files
+        code, out = self.run_install(tool, "install", upgrade)
+        self.assertEqual(0, code, out)
+        self.assertIn("verified", out)
+        self.assertEqual("releases/9.9.9", self.active())
+        self.assertEqual(LOCAL_TIMER, read(self.path("etc/systemd/system/km-push.timer")))
+        self.assertEqual(LOCAL_ENV, read(self.path("etc/digiszter-km.env")))
+        code, out = self.run_install(tool, "install", os.path.dirname(self.package("9.9.8", key=self.key("other"))))
+        self.assertEqual(1, code, out)
+        self.assertEqual("releases/9.9.9", self.active())
+
     # --- fetch, verify -------------------------------------------------------------------------------------------------
 
     def release(self, server, version, key, tamper=False):
         """Publish `version` on the fake server: the package, SHA256SUMS and its signature by `key`."""
-        package = self.package(version)
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-            tar.add(package, arcname="km-push-" + version)
-        archive = buf.getvalue()
-        sums = ("%s  km-push-%s.tar.gz\n" % (hashlib.sha256(archive).hexdigest(), version)).encode()
-        sums_path = os.path.join(self.dir, "SHA256SUMS-" + version)
-        write(sums_path, sums)
-        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", key, "-n", "file", sums_path], check=True)
-        signature = read(sums_path + ".sig")
-        if tamper:
-            archive = archive[:-1] + bytes([archive[-1] ^ 1])
         base = 100 * (len(server.releases) + 1)
-        server.releases[version] = {base: ("km-push-%s.tar.gz" % version, archive), base + 1: ("SHA256SUMS", sums),
-                                    base + 2: ("SHA256SUMS.sig", signature)}
+        server.releases[version] = {base + i: item for i, item in enumerate(self.assets(version, key, tamper=tamper)[0].items())}
 
-    def key(self, name):
-        path = os.path.join(self.dir, name)
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path], check=True)
-        return path
-
-    @unittest.skipIf(shutil.which("ssh-keygen") is None or shutil.which("curl") is None, "needs ssh-keygen and curl")
+    @unittest.skipIf(shutil.which("curl") is None, "needs curl")
     def test_fetch_verifies_the_signature_and_installs(self):
         server = Releases()
         self.addCleanup(server.stop)
-        key, other = self.key("release"), self.key("other")
-        write(self.path("etc/km-push/allowed_signers"),
-              ('release@adapter-konica-minolta namespaces="file" %s\n' % " ".join(read(key + ".pub").decode().split()[:2])).encode())
+        key, other = self.signer, self.key("other")
         write(self.path("etc/km-push/github-token"), TOKEN.encode(), 0o600)
         self.install(self.package())
         tool = self.path("usr/local/sbin/km-push-install")
