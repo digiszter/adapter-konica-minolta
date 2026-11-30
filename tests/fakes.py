@@ -107,7 +107,7 @@ class FakePrinter:
 
 
 class FakeHost:
-    """School OS: the core.print_counters HTTPS endpoint (the D-24 envelope; a message id seen before is a duplicate)
+    """School OS: the core.print_counters HTTPS endpoint (the integration envelope; a message id seen before is a duplicate)
     and the legacy endpoint. `script`: answers to give, in order, before the normal one: ("http", status, body,
     retry_after) | ("outcome", outcome, reason) | ("drop",) = take the message, then close without an answer (the
     acknowledgement is lost) | ("ack", id) = take it, and acknowledge another id | ("redirect", url) = 307 to url."""

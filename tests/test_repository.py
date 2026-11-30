@@ -1,6 +1,6 @@
 """The repository holds no installation's data: every IPv4 address is a documentation, loopback or wildcard one, every
 URL host and e-mail domain a reserved example or a public service the adapter documents. An installation's addresses,
-hosts and names live only in its own /etc/digiszter-km.env."""
+hosts and names live only in its own settings file."""
 
 import ipaddress
 import os

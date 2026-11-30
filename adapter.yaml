@@ -1,0 +1,41 @@
+# The package manifest of km-push for sos-adapter (schema sos-adapter/adapter/v1): what the package holds, what it
+# needs, its units and its settings. sos-adapter installs, updates and rolls it back; README.md, "Install".
+schema: sos-adapter/adapter/v1
+adapter: konica-minolta.print-counters
+version: 1.1.0
+description: "Konica Minolta bizhub per-user print counters, pushed to School OS"
+compatibility:
+  cli:
+    min: 0.1.4
+    below: 1.0.0
+  api:
+    - function: core.print_counters
+      version: "1.0"
+runtime:
+  python: "3.8"
+files:
+  - path: km-push.py
+    mode: "0755"
+  - path: units/km-push.service
+  - path: units/km-push.timer
+  - path: km-push.env.example
+  - path: README.md
+  - path: CHANGELOG.md
+  - path: LICENSE
+check:
+  argv: ["{release}/km-push.py", --version]
+  expect: km-push 1.1.0
+units:
+  - name: km-push.service
+    file: units/km-push.service
+  - name: km-push.timer
+    file: units/km-push.timer
+    enable: true
+config:
+  example: km-push.env.example
+  required: [DIGISZTER_URL, KM_PRINTERS, KM_ADMIN_PASSWORD]
+  secrets: [KM_ADMIN_PASSWORD, DIGISZTER_TOKEN, SOS_TOKEN]
+state:
+  version: 1
+  reads: [1]
+  stop_timeout: 900

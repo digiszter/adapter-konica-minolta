@@ -33,7 +33,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: shellcheck
         if: matrix.python == '3.x'
-        run: shellcheck install.sh ci.sh
+        run: shellcheck ci.sh
       - name: ./ci.sh
         env:
           PACKAGE: ${{ matrix.python == '3.x' && 'yes' || '' }}

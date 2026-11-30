@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Konica Minolta print counter adapter: read the per-user counters of bizhub printers and push them to School OS.
 
-Runs on a machine of the school LAN (the server does not reach the printers; Python 3.8+, stdlib only) from a systemd
-timer every evening. For each printer it logs in to Web Connection as administrator, reads the user list with the
+Runs on a machine of the institution's network (the server does not reach the printers; Python 3.8+, stdlib only) from
+a systemd timer (noon and evening). For each printer it logs in to Web Connection as administrator, reads the user list with the
 counters (/wcd/a_user.xml, 50 users per range), and logs out again (one admin session at a time: a lingering session
 would lock out the next login and the panel's admin mode). It only reads the printers. One printer's failure never
 stops the others.
@@ -11,7 +11,7 @@ Two targets (KM_TARGET), one source:
 
   legacy       (default, the behaviour of the 0.x script) POST /api/nyomtatok/szamlalok with X-Digiszter-Token,
                one snapshot per printer, no spool: a run that cannot send loses that run's snapshot.
-  integration  the vendor-neutral function core.print_counters 1.0 (D-24, docs/sos/PRINT-COUNTERS.md):
+  integration  the vendor-neutral function core.print_counters 1.0 (documented by School OS):
                POST /api/integration/v1/core.print_counters/<SOS_INSTANCE> with X-Integration-Token, its own
                credential. Every reading is written to a file spool first (atomically), and deleted only after the
                host's durable acknowledgement (accepted or duplicate); a refused message is moved to failed/, never
@@ -44,7 +44,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 FUNCTION = "core.print_counters"
 FUNCTION_VERSION = "1.0"
 
@@ -257,7 +257,7 @@ def account(user):
 
 
 def message(device, model, users, at, day=None, ident=None):
-    """One reading of one printer as a message of the D-24 envelope. The snapshot is full (every account of the
+    """One reading of one printer as a message of the integration envelope. The snapshot is full (every account of the
     printer), unless a listed user had no counters: then it is partial, so nobody is dropped for a reading gap. The
     school day comes from `at` (the host computes it in the school's time zone); only an export names its own day."""
     accounts = {}
