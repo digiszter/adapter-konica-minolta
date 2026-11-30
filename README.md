@@ -28,10 +28,9 @@ device id when an address changes (`printer-1=192.0.2.110`).
 |---|---|
 | `KM_PRINTERS` | `address` or `device-id=address`, separated by `\|` |
 | `KM_ADMIN_PASSWORD` | the Web Connection administrator password |
-| `KM_TARGET` | `integration` (`core.print_counters`) or `legacy` (the older School OS endpoint, default) |
 | `DIGISZTER_URL` | the School OS address; `https://` only, redirects are never followed |
-| `SOS_INSTANCE`, `SOS_TOKEN` | the School OS binding instance and its own secret (integration) |
-| `DIGISZTER_TOKEN` | the shared token of the legacy endpoint (legacy) |
+| `SOS_INSTANCE`, `SOS_TOKEN` | the School OS binding instance (`km`) and its own secret |
+| `SOS_URL` | another School OS address for the binding than `DIGISZTER_URL` (optional) |
 | `KM_SPOOL_MAX_ITEMS`, `KM_SPOOL_MAX_BYTES`, `KM_SPOOL_MAX_AGE_DAYS` | spool limits (200 items, 50 MiB, 45 days) |
 | `KM_SEND_ATTEMPTS`, `KM_MAX_WAIT` | attempts per message per run (3), longest wait between them (120 s) |
 
@@ -92,8 +91,8 @@ its own time, e.g. opening values before the first run.
 
 ## School OS side
 
-Bind the adapter in the School OS settings with its own secret, check the settings, then set `KM_TARGET=integration`,
-`SOS_INSTANCE` and `SOS_TOKEN` in the adapter's env:
+Bind the adapter in the School OS settings with its own secret, check the settings, then set `SOS_INSTANCE` and
+`SOS_TOKEN` in the adapter's env:
 
 ```yaml
 adapters:
@@ -106,12 +105,14 @@ adapters:
         credentials: [{secret: <secret name>}]
 ```
 
-To go back to the legacy endpoint: flush the spool, disable the binding, then set `KM_TARGET=legacy`.
+`core.print_counters` is the adapter's only target. To go back to an earlier release, use sos-adapter's rollback; the
+spool and the settings stay.
 
 ## Compatibility
 
 km-push 1.1+ needs sos-adapter ≥ 0.1.4 and < 1.0.0, and speaks `core.print_counters` 1.0 (later 1.x versions accept
-it). The adapter follows Semantic Versioning; every 1.x uses the same settings and state format.
+it). The adapter follows Semantic Versioning. 2.0 keeps the state format of 1.x and its settings, without the removed
+legacy target (`KM_TARGET`, `DIGISZTER_TOKEN`; CHANGELOG.md, 2.0.0).
 
 ## Releases
 
