@@ -115,9 +115,11 @@ it). The adapter follows Semantic Versioning; every 1.x uses the same settings a
 
 ## Releases
 
-Tag `vX.Y.Z` on `main` once `VERSION`, `km-push.py`, `adapter.yaml` and the top `CHANGELOG.md` entry agree. The release
-workflow builds a reproducible package (`./ci.sh dist`), signs `SHA256SUMS` with an SSH key and publishes
-`km-push-X.Y.Z.tar.gz`, `SHA256SUMS` and `SHA256SUMS.sig`. Published versions are never replaced.
+A pull request releases by bumping the version: `VERSION`, `km-push.py`, `adapter.yaml` and the top `CHANGELOG.md`
+entry. When it is merged, the release workflow on `main` builds a reproducible package (`./ci.sh dist`), signs
+`SHA256SUMS` with an SSH key, tags the commit `vX.Y.Z` and publishes `km-push-X.Y.Z.tar.gz`, `SHA256SUMS` and
+`SHA256SUMS.sig`. A push to `main` whose version is released already does nothing. Pushing the tag `vX.Y.Z` of a commit
+on `main` by hand releases the same way. Each version is released once and never replaced.
 
 ```sh
 gh release download vX.Y.Z -R digiszter/adapter-konica-minolta -D km-push-X.Y.Z && cd km-push-X.Y.Z
