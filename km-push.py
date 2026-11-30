@@ -44,7 +44,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 FUNCTION = "core.print_counters"
 FUNCTION_VERSION = "1.0"
 
