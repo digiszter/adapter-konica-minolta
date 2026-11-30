@@ -1,0 +1,20 @@
+[Unit]
+Description=Konica Minolta print counter adapter: push the bizhub printers' per-user counters to School OS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/digiszter-km.env
+ExecStart=/usr/bin/python3 /usr/local/bin/km-push.py
+# Its own unprivileged user, allocated by systemd (the same name, so the same user, for a manual systemd-run). The
+# spool lives in its state directory (/var/lib/km-push), readable by that user only, and survives a reboot.
+DynamicUser=yes
+User=km-push
+StateDirectory=km-push
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

@@ -1,0 +1,15 @@
+[Unit]
+Description=Push the bizhub printers' per-user counters to School OS (noon and evening)
+
+[Timer]
+# The day's snapshot is the last successful run: normally an evening one (no one is logged in as administrator, and
+# the month-end totals are exact); the second evening run catches a missed first one, the noon run is the fallback for
+# a day when the printers are off in the evening. The installer never replaces a local timer: change the times here
+# on the machine (or in a drop-in, systemctl edit km-push.timer).
+OnCalendar=*-*-* 12:15
+OnCalendar=*-*-* 21:15
+OnCalendar=*-*-* 23:15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

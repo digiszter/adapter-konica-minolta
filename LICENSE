@@ -1,0 +1,8 @@
+km-push, the Konica Minolta print counter adapter of School OS
+
+Copyright (c) 2026 Frank Tamás. All rights reserved.
+
+This adapter was written as part of School OS (Digiszter) and moved to this repository with its author and its licence
+unchanged. Like School OS, it is not under an open source licence yet: no permission to copy, modify or distribute it
+is granted beyond what its author grants in writing. The licence of School OS and of its adapters is an open decision
+of the author; when it is made, this file changes with it.

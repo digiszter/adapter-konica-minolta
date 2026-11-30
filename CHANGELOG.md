@@ -1,0 +1,30 @@
+# Changelog: km-push, the Konica Minolta print counter adapter
+
+The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in the compatibility matrix
+of `README.md`.
+
+## 1.0.0 — 2026-11-30
+
+- New target `KM_TARGET=integration`: the vendor-neutral function `core.print_counters` 1.0 (D-24) over HTTPS
+  (`/api/integration/v1/core.print_counters/<SOS_INSTANCE>`, `X-Integration-Token`, its own credential `SOS_TOKEN`).
+- A file spool for the integration target: every reading is written atomically before it is sent, and deleted only
+  after the host's acknowledgement; a refused or expired one moves to `failed/`. Bounded retry with a doubling wait,
+  `Retry-After` honoured, and a longer one kept for the next runs (`hold.json`); an acknowledgement is taken only for
+  the message's own id; alerts (`ALERT:` lines, exit code 1, `status.json`) for every kept, refused or lost reading.
+- School OS only over `https://` (both targets: an `http://` address is a settings error), no redirect followed.
+- `--flush` (send the spool only), `--status`, `--version`; `--import -` reads the export from the standard input.
+- `KM_PRINTERS` takes `device-id=address`, so a printer keeps its id when its address changes.
+- The unit runs as its own dynamic user (`km-push`) with a state directory (`/var/lib/km-push`).
+- The default target stays `legacy`: with an unchanged environment file the adapter sends what 0.x sent. A settings
+  error now exits with 2 (it was 1). `DIGISZTER_URL` has no default any more: an installation names its School OS.
+- Its own repository, CI and signed releases: the package `km-push-X.Y.Z.tar.gz` with `SHA256SUMS` and its SSH
+  signature (`allowed_signers`). The installer (`install.sh`, then `km-push-install`): install and upgrade from a release
+  package, `fetch` with a read-only token, `verify`, `activate` (rollback), `status`; the program in
+  `/opt/km-push/releases/<version>/`, the settings, the timer and the spool never written over; the 0.x script kept as
+  the installed version `0.x`.
+- The package's timer also runs at 12:15 (a fallback for a day when the printers are off in the evening).
+
+## 0.x — 2026-10-05 … 2026-11-28
+
+The script before versioning (`tools/km/km-push.py` in the School OS repository): the legacy push to
+`/api/nyomtatok/szamlalok`, the export import, two evening timers.

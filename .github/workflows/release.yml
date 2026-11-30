@@ -1,0 +1,59 @@
+# A release: pushing the tag vX.Y.Z of a commit on main (VERSION and the first CHANGELOG.md entry are X.Y.Z) builds the
+# package with ./ci.sh dist (the check runs once more on the tagged commit, on Python 3.8), signs SHA256SUMS with the
+# release key (an SSH signature, namespace "file", principal release@adapter-konica-minolta: allowed_signers) and
+# publishes the GitHub Release with km-push-X.Y.Z.tar.gz, SHA256SUMS and SHA256SUMS.sig. A published version is never
+# replaced: an existing release fails the run. README.md, "Releases".
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.8'
+      - name: the tag is VERSION, on main
+        run: |
+          version=$(cat VERSION)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "the tag $GITHUB_REF_NAME is not v$version (VERSION)"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_SHA is not on main"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: ./ci.sh dist
+        run: ./ci.sh dist dist
+      - name: sign SHA256SUMS
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "the secret RELEASE_SIGNING_KEY is not set"; exit 1; }
+          key="$RUNNER_TEMP/release.key"
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key")
+          ssh-keygen -q -Y sign -f "$key" -n file dist/SHA256SUMS
+          shred -u "$key"
+          ssh-keygen -Y verify -f allowed_signers -I release@adapter-konica-minolta -n file -s dist/SHA256SUMS.sig < dist/SHA256SUMS
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="$VERSION" '/^## / { on = ($2 == v) ; next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          [ -s "$RUNNER_TEMP/notes.md" ] || { echo "CHANGELOG.md has no entry for $VERSION"; exit 1; }
+          printf '\nVerify before installing: README.md, "Releases".\n' >> "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "km-push $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "dist/km-push-$VERSION.tar.gz" dist/SHA256SUMS dist/SHA256SUMS.sig
