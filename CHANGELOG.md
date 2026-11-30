@@ -2,6 +2,11 @@
 
 The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in `README.md`, "Compatibility".
 
+## 1.1.1 — 2026-11-30
+
+- No change in the adapter. A merged change that bumps the version is released by the release workflow on `main`
+  (README.md, "Releases").
+
 ## 1.1.0 — 2026-11-30
 
 - An sos-adapter package: `adapter.yaml` (adapter type `konica-minolta.print-counters`, sos-adapter 0.1.4 or later
