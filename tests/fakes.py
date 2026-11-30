@@ -107,7 +107,7 @@ class FakePrinter:
 
 
 class FakeHost:
-    """School OS: the core.print_counters HTTPS endpoint (the integration envelope; a message id seen before is a duplicate;
+    """School OS: the core.printers HTTPS endpoint (the integration envelope; a message id seen before is a duplicate;
     any other path is 404). `script`: answers to give, in order, before the normal one: ("http", status, body,
     retry_after) | ("outcome", outcome, reason) | ("drop",) = take the message, then close without an answer (the
     acknowledgement is lost) | ("ack", id) = take it, and acknowledge another id | ("redirect", url) = 307 to url."""
@@ -140,7 +140,7 @@ class FakeHost:
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 fake.requests.append((self.path, dict(self.headers), raw))
                 body = json.loads(raw.decode())
-                if not self.path.startswith("/api/integration/v1/core.print_counters/"):
+                if not self.path.startswith("/api/integration/v1/core.printers/"):
                     return self._json(404, {"error": "Nincs ilyen integrációs végpont."})
                 if self.headers.get("X-Integration-Token") != fake.token:
                     return self._json(403, {"error": "Érvénytelen azonosító."})

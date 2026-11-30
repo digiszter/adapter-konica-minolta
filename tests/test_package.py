@@ -99,7 +99,7 @@ class PackageTest(unittest.TestCase):
         paths = cli.Paths("")
         own = cli.own_units(package, "printers")
         for name, rel, _ in package.units():
-            text = cli.render_unit(package, rel, "printers", paths, "core.print_counters/km")
+            text = cli.render_unit(package, rel, "printers", paths, "core.printers/km")
             self.assertEqual([], cli.unit_problems(cli.unit_name("printers", name), text, own))
 
 

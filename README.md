@@ -1,10 +1,10 @@
 # km-push
 
 A School OS external adapter for Konica Minolta bizhub printers (tested with 300i, 360i and C360i). It reads the
-per-user print, copy and scan counters through Web Connection and pushes them to School OS's `core.print_counters`
+per-user print, copy and scan counters through Web Connection and pushes them to School OS's `core.printers`
 function over HTTPS. It runs from a systemd timer on a host that can reach the printers; Python 3.8+, standard library
 only. It is installed, updated and rolled back by [sos-adapter](https://github.com/digiszter/sos-adapter) from this
-repository's signed releases (adapter type `konica-minolta.print-counters`).
+repository's signed releases (adapter type `konica-minolta.printers`).
 
 ## How it works
 
@@ -60,8 +60,8 @@ The host's deployment manifest pins the instance (see sos-adapter's README for t
 ```yaml
 instances:
   counters:
-    adapter: konica-minolta.print-counters
-    binding: core.print_counters/<binding instance>
+    adapter: konica-minolta.printers
+    binding: core.printers/<binding instance>
     repository: digiszter/adapter-konica-minolta
     version: X.Y.Z
     digest: sha256:<sha256 of km-push-X.Y.Z.tar.gz>
@@ -97,7 +97,7 @@ Bind the adapter in the School OS settings with its own secret, check the settin
 ```yaml
 adapters:
   core:
-    print_counters:
+    printers:
       <binding instance>:
         enabled: true
         transport: https
@@ -105,15 +105,15 @@ adapters:
         credentials: [{secret: <secret name>}]
 ```
 
-`core.print_counters` is the adapter's only target. To go back to an earlier release, use sos-adapter's rollback; the
-spool and the settings stay. A 1.x release needs `KM_TARGET=integration` in the settings first: its default was the
-removed legacy target.
+`core.printers` is the adapter's only target. To go back to an earlier 3.x release, use sos-adapter's rollback; the
+spool and the settings stay. A release before 3.0 is another adapter type and sends to the function's earlier name: it
+goes back as a type change (CHANGELOG.md, 3.0.0), and only to a School OS that still knows that name.
 
 ## Compatibility
 
-km-push 1.1+ needs sos-adapter ≥ 0.1.4 and < 1.0.0, and speaks `core.print_counters` 1.0 (later 1.x versions accept
-it). The adapter follows Semantic Versioning. 2.0 keeps the state format of 1.x and its settings, without the removed
-legacy target (`KM_TARGET`, `DIGISZTER_TOKEN`; CHANGELOG.md, 2.0.0).
+km-push 3.x needs sos-adapter ≥ 0.1.4 and < 1.0.0, and speaks `core.printers` 1.0 (later 1.x versions accept it).
+The adapter follows Semantic Versioning. 3.0 keeps the messages, the state format and the settings of 2.x; what
+changed is the function's name and the adapter type (CHANGELOG.md, 3.0.0).
 
 ## Releases
 
