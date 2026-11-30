@@ -106,7 +106,8 @@ adapters:
 ```
 
 `core.print_counters` is the adapter's only target. To go back to an earlier release, use sos-adapter's rollback; the
-spool and the settings stay.
+spool and the settings stay. A 1.x release needs `KM_TARGET=integration` in the settings first: its default was the
+removed legacy target.
 
 ## Compatibility
 
