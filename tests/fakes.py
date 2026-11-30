@@ -107,19 +107,17 @@ class FakePrinter:
 
 
 class FakeHost:
-    """School OS: the core.print_counters HTTPS endpoint (the integration envelope; a message id seen before is a duplicate)
-    and the legacy endpoint. `script`: answers to give, in order, before the normal one: ("http", status, body,
+    """School OS: the core.print_counters HTTPS endpoint (the integration envelope; a message id seen before is a duplicate;
+    any other path is 404). `script`: answers to give, in order, before the normal one: ("http", status, body,
     retry_after) | ("outcome", outcome, reason) | ("drop",) = take the message, then close without an answer (the
     acknowledgement is lost) | ("ack", id) = take it, and acknowledge another id | ("redirect", url) = 307 to url."""
 
-    def __init__(self, token="minta-sos-token", legacy_token="minta-regi-token"):
+    def __init__(self, token="minta-sos-token"):
         self.token = token
-        self.legacy_token = legacy_token
         self.script = []
         self.seen = []            # every message id taken, in order
         self.stored = {}          # id -> message
         self.requests = []        # (path, headers, body)
-        self.legacy = []          # the legacy payloads taken
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -142,11 +140,6 @@ class FakeHost:
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 fake.requests.append((self.path, dict(self.headers), raw))
                 body = json.loads(raw.decode())
-                if self.path == "/api/nyomtatok/szamlalok":
-                    if self.headers.get("X-Digiszter-Token") != fake.legacy_token:
-                        return self._json(403, {"error": "Tiltott."})
-                    fake.legacy.append(body)
-                    return self._json(200, {"stored": len(body["felhasznalok"]), "paired": 0})
                 if not self.path.startswith("/api/integration/v1/core.print_counters/"):
                     return self._json(404, {"error": "Nincs ilyen integrációs végpont."})
                 if self.headers.get("X-Integration-Token") != fake.token:

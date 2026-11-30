@@ -7,20 +7,16 @@ counters (/wcd/a_user.xml, 50 users per range), and logs out again (one admin se
 would lock out the next login and the panel's admin mode). It only reads the printers. One printer's failure never
 stops the others.
 
-Two targets (KM_TARGET), one source:
-
-  legacy       (default) POST /api/nyomtatok/szamlalok with X-Digiszter-Token,
-               one snapshot per printer, no spool: a run that cannot send loses that run's snapshot.
-  integration  the vendor-neutral function core.print_counters 1.0 (documented by School OS):
-               POST /api/integration/v1/core.print_counters/<SOS_INSTANCE> with X-Integration-Token, its own
-               credential. Every reading is written to a file spool first (atomically), and deleted only after the
-               host's durable acknowledgement (accepted or duplicate); a refused message is moved to failed/, never
-               deleted. Resending is safe: a message keeps its id, a second delivery is a duplicate.
+The target is the vendor-neutral function core.print_counters 1.0 (documented by School OS):
+POST /api/integration/v1/core.print_counters/<SOS_INSTANCE> with X-Integration-Token, its own credential. Every
+reading is written to a file spool first (atomically), and deleted only after the host's durable acknowledgement
+(accepted or duplicate); a refused message is moved to failed/, never deleted. Resending is safe: a message keeps its
+id, a second delivery is a duplicate.
 
   km-push.py               one run (what the timer does): read, spool, send
   km-push.py --dry-run     read the printers, print a summary, send and spool nothing
-  km-push.py --flush       integration: only send what the spool holds
-  km-push.py --status      integration: the last run's status and the spool's content
+  km-push.py --flush       only send what the spool holds
+  km-push.py --status      the last run's status and the spool's content
   km-push.py --import FILE|- --printer ID [--dry-run]
                            send a Web Connection user counter export (the "..._UC_<date>.txt" file, UTF-16 TSV) as
                            that day's snapshot: a starting point from before the first run
@@ -44,14 +40,14 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSION = "1.1.1"
+VERSION = "2.0.0"
 FUNCTION = "core.print_counters"
 FUNCTION_VERSION = "1.0"
 
 RANGE = 50
 MAX_USERS = 1000
 LISTS = ("PrintCounterList", "CopyCounterList", "ScanFaxCounterList", "TotalCounterList")
-# The colour page types of the counters (the large size, "...Large", is part of them); the host's PrintCounters::counts().
+# The colour page types of the counters (the large size, "...Large", is part of them).
 COLOR_TYPES = ("FullColor", "MonoColor", "BiColor")
 DEVICE = re.compile(r"^[0-9A-Za-z._:-]{1,40}$")
 COUNTER_MAX = 2147483647
@@ -78,7 +74,7 @@ def env_int(name, default, minimum=0):
 
 def config():
     """The settings from the environment. KM_PRINTERS: `address` or `device-id=address`, separated by |; the device
-    id defaults to the address, as the legacy push has always named the printers (their history is kept by it)."""
+    id defaults to the address, as the printers have always been named (their history is kept by it)."""
     printers = []
     for item in os.environ.get("KM_PRINTERS", "").split("|"):
         item = item.strip()
@@ -91,23 +87,20 @@ def config():
         printers.append((device, address))
     if len({d for d, _ in printers}) != len(printers):
         raise ConfigError("KM_PRINTERS: a device id twice")
-    target = os.environ.get("KM_TARGET", "legacy").strip() or "legacy"
-    if target not in ("legacy", "integration"):
-        raise ConfigError("KM_TARGET is legacy or integration")
+    # 2.0 has one target; an old settings file naming another must not run as if it named this one.
+    if os.environ.get("KM_TARGET", "integration").strip() not in ("", "integration"):
+        raise ConfigError("KM_TARGET: the legacy target was removed in 2.0; remove the setting (core.print_counters is the only target)")
     url = os.environ.get("DIGISZTER_URL", "").strip().rstrip("/")
     instance = os.environ.get("SOS_INSTANCE", "km").strip()
     if not re.match(r"^[a-z0-9_]{1,40}$", instance):
         raise ConfigError("SOS_INSTANCE: 1-40 of a-z 0-9 _")
     state = os.environ.get("KM_STATE_DIR") or os.environ.get("STATE_DIRECTORY", "").split(":")[0] or "/var/lib/km-push"
     sos_url = os.environ.get("SOS_URL", "").rstrip("/") or url
-    used, name = (sos_url, "SOS_URL" if os.environ.get("SOS_URL") else "DIGISZTER_URL") if target == "integration" else (url, "DIGISZTER_URL")
-    parts = urllib.parse.urlsplit(used)
+    name = "SOS_URL" if os.environ.get("SOS_URL") else "DIGISZTER_URL"
+    parts = urllib.parse.urlsplit(sos_url)
     if not parts.hostname or parts.scheme != "https" and not (ALLOW_HTTP and parts.scheme == "http"):
         raise ConfigError("%s must be an https:// address (the token is never sent unencrypted)" % name)
     return {
-        "target": target,
-        "url": url,
-        "token": os.environ.get("DIGISZTER_TOKEN", ""),
         "sos_url": sos_url,
         "sos_instance": instance,
         "sos_token": os.environ.get("SOS_TOKEN", ""),
@@ -238,7 +231,7 @@ def _sum(lists, name, types):
 
 def account(user):
     """One user of the printer as a `users` element of core.print_counters 1.0, or None if the printer gave no counter
-    block for it. The values are the legacy push's (the host's PrintCounters::counts()): print and copy black = Bw,
+    block for it. The values, as School OS has always counted them: print and copy black = Bw,
     colour = FullColor + MonoColor + BiColor, scan = DocumentReadTotal. A list the printer did not give is unknown and
     left out (never 0); print is required, so a user without it is left out too."""
     lists = user.get("szamlalok") or {}
@@ -267,21 +260,13 @@ def message(device, model, users, at, day=None, ident=None):
         if item is None:
             missing += 1
         elif item["id"]:
-            accounts[item["id"]] = item   # an account twice: the last one, as the legacy push
+            accounts[item["id"]] = item   # an account twice: the last one
     data = {"device": device, "model": (model or "")[:60], "snapshot": "partial" if missing else "full", "unit": "pages"}
     if day is not None:
         data["day"] = day
     data["users"] = list(accounts.values())
     stamp = at.strftime("%Y%m%dT%H%M%S%z")
     return {"id": ident or "km:%s:%s" % (device, stamp), "occurred_at": at.isoformat(timespec="seconds"), "data": data}, missing
-
-
-def legacy_payload(device, model, users, day=None):
-    payload = {"nyomtato": device, "modell": model, "felhasznalok": [
-        {"azonosito": u["azonosito"], "email": u.get("email", ""), "szamlalok": u.get("szamlalok", {})} for u in users]}
-    if day is not None:
-        payload["datum"] = day
-    return payload
 
 
 def now():
@@ -552,7 +537,7 @@ def flush(cfg, spool, run):
 
 
 def write_status(cfg, spool, run):
-    status = {"version": VERSION, "at": now().isoformat(timespec="seconds"), "target": cfg["target"],
+    status = {"version": VERSION, "at": now().isoformat(timespec="seconds"), "target": "integration",
               "printers": run.printers, "sent": run.sent, "spool": len(spool.items()), "spool_bytes": spool.size(),
               "failed": len(spool.failed()), "hold_until": (spool.hold() or (None,))[0], "alerts": run.alerts}
     path = os.path.join(cfg["state"], "status.json")
@@ -572,34 +557,6 @@ def read(address, password):
         return model, printer.users(), at
     finally:
         printer.logout()
-
-
-def legacy_request(cfg, payload):
-    req = urllib.request.Request(cfg["url"] + "/api/nyomtatok/szamlalok", data=json.dumps(payload).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", "X-Digiszter-Token": cfg["token"]})
-    try:
-        with _opener.open(req, timeout=60) as response:
-            return json.loads(response.read().decode("utf-8") or "{}")
-    except urllib.error.HTTPError as e:
-        raise RuntimeError("School OS -> %d: %s" % (e.code, e.read().decode("utf-8", "replace")[:300]))
-
-
-def run_legacy(cfg, args):
-    if not args.dry_run and not cfg["token"]:
-        raise ConfigError("DIGISZTER_TOKEN is not set")
-    failed = 0
-    for device, address in cfg["printers"]:
-        try:
-            model, users, _ = read(address, cfg["password"])
-            if args.dry_run:
-                print("%s (%s): %d users" % (device, model, len(users)))
-                continue
-            result = legacy_request(cfg, legacy_payload(device, model, users))
-            print("%s (%s): %d users stored" % (device, model, result.get("stored", 0)))
-        except Exception as e:  # one printer's failure must not stop the others
-            failed += 1
-            print("%s: %s" % (device, e), file=sys.stderr)
-    return 1 if failed else 0
 
 
 def run_integration(cfg, args, read_printers=True):
@@ -665,12 +622,6 @@ def run_import(cfg, args):
     if args.dry_run:
         print("%s (%s), %s: %d users" % (device, machine, day, len(users)))
         return 0
-    if cfg["target"] == "legacy":
-        if not cfg["token"]:
-            raise ConfigError("DIGISZTER_TOKEN is not set")
-        result = legacy_request(cfg, legacy_payload(device, model, users, day))
-        print("%s (%s), %s: %d users stored" % (device, machine, day, result.get("stored", 0)))
-        return 0
     if not cfg["sos_token"]:
         raise ConfigError("SOS_TOKEN is not set")
     Spool(cfg).add(msg)
@@ -696,8 +647,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Push the per-user counters of the bizhub printers to School OS.")
     parser.add_argument("--version", action="version", version="km-push " + VERSION)
     parser.add_argument("--dry-run", action="store_true", help="read the printers, print a summary, send nothing")
-    parser.add_argument("--flush", action="store_true", help="integration: send only what the spool holds")
-    parser.add_argument("--status", action="store_true", help="integration: the last run and the spool")
+    parser.add_argument("--flush", action="store_true", help="send only what the spool holds")
+    parser.add_argument("--status", action="store_true", help="the last run and the spool")
     parser.add_argument("--import", dest="export", help="a user counter export file (- : the standard input) to send as that day's snapshot")
     parser.add_argument("--printer", help="--import: the printer's device id (as in KM_PRINTERS)")
     args = parser.parse_args(argv)
@@ -706,12 +657,10 @@ def main(argv=None):
         if args.export:
             return run_import(cfg, args)
         if args.status or args.flush:
-            if cfg["target"] != "integration":
-                raise ConfigError("--status and --flush need KM_TARGET=integration")
             return show_status(cfg) if args.status else run_integration(cfg, args, read_printers=False)
         if not cfg["printers"] or not cfg["password"]:
             raise ConfigError("KM_PRINTERS and KM_ADMIN_PASSWORD must be set")
-        return run_legacy(cfg, args) if cfg["target"] == "legacy" else run_integration(cfg, args)
+        return run_integration(cfg, args)
     except ConfigError as e:
         print("km-push: %s" % e, file=sys.stderr)
         return 2

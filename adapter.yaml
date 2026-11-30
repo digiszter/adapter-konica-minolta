@@ -2,7 +2,7 @@
 # needs, its units and its settings. sos-adapter installs, updates and rolls it back; README.md, "Install".
 schema: sos-adapter/adapter/v1
 adapter: konica-minolta.print-counters
-version: 1.1.1
+version: 2.0.0
 description: "Konica Minolta bizhub per-user print counters, pushed to School OS"
 compatibility:
   cli:
@@ -24,7 +24,7 @@ files:
   - path: LICENSE
 check:
   argv: ["{release}/km-push.py", --version]
-  expect: km-push 1.1.1
+  expect: km-push 2.0.0
 units:
   - name: km-push.service
     file: units/km-push.service
@@ -34,7 +34,7 @@ units:
 config:
   example: km-push.env.example
   required: [DIGISZTER_URL, KM_PRINTERS, KM_ADMIN_PASSWORD]
-  secrets: [KM_ADMIN_PASSWORD, DIGISZTER_TOKEN, SOS_TOKEN]
+  secrets: [KM_ADMIN_PASSWORD, SOS_TOKEN]
 state:
   version: 1
   reads: [1]

@@ -32,7 +32,7 @@ _spec.loader.exec_module(km)
 FIXTURE = os.path.join(HERE, "fixtures", "host-fixture.json")
 PASSWORD = "minta-jelszo"
 SOS_TOKEN = "minta-sos-token"
-LEGACY_TOKEN = "minta-regi-token"
+OLD_TOKEN = "minta-regi-token"   # an old settings file's token of the removed legacy target
 BUDAPEST = datetime.timezone(datetime.timedelta(hours=1))
 AT = datetime.datetime(2026, 11, 30, 21, 15, 4, tzinfo=BUDAPEST)
 
@@ -95,7 +95,7 @@ class AdapterTest(unittest.TestCase):
         self.dir = tempfile.mkdtemp(prefix="km-push-test-")
         self.mono = FakePrinter("Minta Mono 360", mono_users(), PASSWORD)
         self.color = FakePrinter("Minta Color 360", color_users(), PASSWORD)
-        self.host = FakeHost(SOS_TOKEN, LEGACY_TOKEN)
+        self.host = FakeHost(SOS_TOKEN)
         self.waits = []
         km.sleep = self.waits.append
         km.ALLOW_HTTP = True   # the fakes speak plain HTTP on the loopback; the rule itself: test_plain_http_is_refused
@@ -117,10 +117,8 @@ class AdapterTest(unittest.TestCase):
         values = {
             "TZ": "Europe/Budapest",
             "DIGISZTER_URL": self.host.url,
-            "DIGISZTER_TOKEN": LEGACY_TOKEN,
             "KM_PRINTERS": "192.0.2.10=%s|minta-szines=%s" % (self.mono.address, self.color.address),
             "KM_ADMIN_PASSWORD": PASSWORD,
-            "KM_TARGET": "integration",
             "SOS_TOKEN": SOS_TOKEN,
             "SOS_INSTANCE": "km",
             "KM_STATE_DIR": self.dir,
@@ -145,38 +143,32 @@ class AdapterTest(unittest.TestCase):
         return sorted(n for n in os.listdir(os.path.join(self.dir, "failed")) if n.endswith(".json"))
 
     def assertNoSecret(self):
-        for secret in (PASSWORD, SOS_TOKEN, LEGACY_TOKEN):
+        for secret in (PASSWORD, SOS_TOKEN, OLD_TOKEN):
             self.assertNotIn(secret, self.output, "a secret in the output")
         for root, _, files in os.walk(self.dir):
             for name in files:
                 with open(os.path.join(root, name), "rb") as handle:
                     text = handle.read().decode("utf-8", "replace")
-                for secret in (PASSWORD, SOS_TOKEN, LEGACY_TOKEN):
+                for secret in (PASSWORD, SOS_TOKEN, OLD_TOKEN):
                     self.assertNotIn(secret, text, "a secret in %s" % name)
 
-    # --- the legacy target: the 0.x behaviour, unchanged -------------------------------------------------------------
+    # --- the settings of 1.x --------------------------------------------------------------------------------------------
 
-    def test_legacy_target_sends_what_the_old_script_sent(self):
-        code, out, _ = self.run_km(KM_TARGET="legacy", SOS_TOKEN="")
-        self.assertEqual(0, code, self.output)
-        self.assertEqual(["192.0.2.10", "minta-szines"], [p["nyomtato"] for p in self.host.legacy])
-        mono = self.host.legacy[0]
-        self.assertEqual("Minta Mono 360", mono["modell"])
-        self.assertEqual(56, len(mono["felhasznalok"]), "every range, without the non-User type")
-        self.assertEqual({"azonosito": "minta.anna", "email": "minta.anna@example.org", "szamlalok": {
-            "PrintCounterList": {"Bw": 1520}, "CopyCounterList": {"Bw": 310}, "ScanFaxCounterList": {"DocumentReadTotal": 88},
-            "TotalCounterList": {"Bw": 1830}}}, mono["felhasznalok"][0])
-        self.assertEqual([], self.host.seen, "nothing to the new endpoint")
-        self.assertFalse(os.path.exists(os.path.join(self.dir, "spool")), "no spool in the legacy target")
-        self.assertEqual((1, 1), (self.mono.logins, self.mono.logouts), "one admin session, always closed")
+    def test_the_removed_legacy_target_is_refused_before_anything_is_read(self):
+        for argv in ((), ("--flush",), ("--status",)):
+            code, _, err = self.run_km(*argv, KM_TARGET="legacy", DIGISZTER_TOKEN=OLD_TOKEN)
+            self.assertEqual(2, code, argv)
+            self.assertIn("KM_TARGET: the legacy target was removed in 2.0", err)
+        self.assertEqual(0, self.mono.logins, "not read")
+        self.assertEqual([], self.host.requests, "nothing sent")
         self.assertNoSecret()
 
-    def test_legacy_target_one_printer_failing_does_not_stop_the_other(self):
-        self.mono.busy = True
-        code, _, err = self.run_km(KM_TARGET="legacy")
-        self.assertEqual(1, code)
-        self.assertIn("192.0.2.10: admin login refused", err)
-        self.assertEqual(["minta-szines"], [p["nyomtato"] for p in self.host.legacy])
+    def test_an_old_integration_settings_file_still_runs(self):
+        code, _, _ = self.run_km(KM_TARGET="integration", DIGISZTER_TOKEN=OLD_TOKEN)
+        self.assertEqual(0, code, self.output)
+        self.assertEqual(2, len(self.host.seen))
+        self.assertEqual([], [h for _, h, _ in self.host.requests if "X-Digiszter-Token" in h], "the old token is never sent")
+        self.assertNoSecret()
 
     # --- the integration target ---------------------------------------------------------------------------------------
 
@@ -186,7 +178,7 @@ class AdapterTest(unittest.TestCase):
         path, headers, raw = self.host.requests[0]
         self.assertEqual("/api/integration/v1/core.print_counters/km", path)
         self.assertEqual(SOS_TOKEN, headers["X-Integration-Token"])
-        self.assertNotIn("X-Digiszter-Token", headers, "its own credential, not the legacy one")
+        self.assertNotIn("X-Digiszter-Token", headers, "its own credential")
         envelope = json.loads(raw.decode())
         self.assertEqual("1.0", envelope["version"])
         self.assertEqual(1, len(envelope["messages"]), "one reading per request")
@@ -201,11 +193,11 @@ class AdapterTest(unittest.TestCase):
         status = json.loads(text(os.path.join(self.dir, "status.json")))
         self.assertEqual(({"192.0.2.10": "read", "minta-szines": "read"}, {"accepted": 2, "duplicate": 0}, 0, []),
                          (status["printers"], status["sent"], status["spool"], status["alerts"]))
-        self.assertEqual([], self.host.legacy, "nothing to the legacy endpoint")
+        self.assertEqual({"/api/integration/v1/core.print_counters/km"}, {r[0] for r in self.host.requests}, "only the function's endpoint")
         self.assertEqual((1, 1), (self.mono.logins, self.mono.logouts))
         self.assertNoSecret()
 
-    def test_the_values_are_the_legacy_push_values(self):
+    def test_the_values_are_the_counted_values(self):
         self.run_km()
         mono, color = (self.host.stored[i]["data"]["users"] for i in self.host.seen)
         self.assertEqual({"id": "minta.anna", "email": "minta.anna@example.org", "print": {"bw": 1520, "color": 0},
@@ -215,8 +207,8 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(56, len(mono))
         self.assertEqual({"id": "minta.anna", "email": "minta.anna@example.org", "print": {"bw": 300, "color": 214},
                           "copy": {"bw": 12, "color": 3}, "scan": {"total": 5}}, color[0],
-                         "colour = FullColor + MonoColor + BiColor, as the host's PrintCounters::counts()")
-        self.assertEqual({"bw": 0, "color": 0}, color[1]["copy"], "an empty list: its types are 0, as in the legacy push")
+                         "colour = FullColor + MonoColor + BiColor")
+        self.assertEqual({"bw": 0, "color": 0}, color[1]["copy"], "an empty list: its types are 0")
 
     def test_a_missing_list_is_unknown_and_a_user_without_counters_makes_the_snapshot_partial(self):
         self.mono.users = [
@@ -263,7 +255,7 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual([10, 20], self.waits)
 
         # a restart: the host is back, the timer runs again, the old readings go first with their own ids
-        self.host = FakeHost(SOS_TOKEN, LEGACY_TOKEN)
+        self.host = FakeHost(SOS_TOKEN)
         later = AT + datetime.timedelta(hours=2)
         with mock.patch.object(km, "now", return_value=later):
             code, _, _ = self.run_km(DIGISZTER_URL=self.host.url)
@@ -336,10 +328,10 @@ class AdapterTest(unittest.TestCase):
 
     def test_plain_http_is_refused_before_anything_is_sent(self):
         km.ALLOW_HTTP = False
-        for extra, name in (({}, "DIGISZTER_URL"), ({"KM_TARGET": "legacy"}, "DIGISZTER_URL"), ({"DIGISZTER_URL": ""}, "DIGISZTER_URL"),
+        for extra, name in (({}, "DIGISZTER_URL"), ({"DIGISZTER_URL": ""}, "DIGISZTER_URL"),
                             ({"DIGISZTER_URL": "https://192.0.2.1", "SOS_URL": self.host.url}, "SOS_URL"),
                             ({"DIGISZTER_URL": "ftp://192.0.2.1"}, "DIGISZTER_URL")):
-            for argv in ((), ("--flush",)) if extra.get("KM_TARGET") != "legacy" else ((),):
+            for argv in ((), ("--flush",)):
                 code, _, err = self.run_km(*argv, **extra)
                 self.assertEqual(2, code, (extra, argv))
                 self.assertIn("%s must be an https:// address" % name, err)
@@ -348,7 +340,7 @@ class AdapterTest(unittest.TestCase):
         self.assertNoSecret()
 
     def test_a_redirect_is_not_followed(self):
-        other = FakeHost(SOS_TOKEN, LEGACY_TOKEN)
+        other = FakeHost(SOS_TOKEN)
         try:
             self.host.script = [("redirect", other.url)]
             code, _, err = self.run_km(KM_PRINTERS="192.0.2.10=%s" % self.mono.address)
@@ -356,9 +348,6 @@ class AdapterTest(unittest.TestCase):
             self.assertIn("HTTP 307", err)
             self.assertEqual([], other.requests, "the token does not follow a redirect")
             self.assertEqual(1, len(self.spool()))
-            self.host.script = [("redirect", other.url)]
-            self.run_km(KM_TARGET="legacy", KM_PRINTERS="192.0.2.10=%s" % self.mono.address)
-            self.assertEqual([], other.requests, "nor the legacy token")
         finally:
             other.stop()
 
@@ -406,7 +395,7 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("the spool is full", err)
         self.assertEqual(kept, self.spool(), "an unsent reading is never deleted for a new one")
-        self.host = FakeHost(SOS_TOKEN, LEGACY_TOKEN)
+        self.host = FakeHost(SOS_TOKEN)
 
     def test_a_full_disk_alerts_and_leaves_nothing_half_written(self):
         real = os.fsync
@@ -436,7 +425,7 @@ class AdapterTest(unittest.TestCase):
         name = os.path.join(self.dir, "spool", self.spool()[0])
         old = time.time() - 46 * 86400
         os.utime(name, (old, old))
-        self.host = FakeHost(SOS_TOKEN, LEGACY_TOKEN)
+        self.host = FakeHost(SOS_TOKEN)
         code, _, err = self.run_km("--flush", DIGISZTER_URL=self.host.url)
         self.assertEqual(1, code)
         self.assertIn("expired in the spool, moved to failed/", err)
@@ -457,8 +446,6 @@ class AdapterTest(unittest.TestCase):
         with open(path, "rb") as handle, mock.patch.object(km.sys, "stdin", io.TextIOWrapper(io.BytesIO(handle.read()))):
             self.run_km("--import", "-", "--printer", "192.0.2.10")
         self.assertEqual([self.host.seen[0]] * 2, self.host.seen, "the same file again (from the standard input): the same id")
-        code, _, _ = self.run_km("--import", path, "--printer", "192.0.2.10", KM_TARGET="legacy")
-        self.assertEqual(("2026-09-30", "bizhub 360i"), (self.host.legacy[0]["datum"], self.host.legacy[0]["modell"]))
 
     def test_settings_are_checked_before_anything_is_read(self):
         for extra, text in (({"KM_PRINTERS": "minta 1=192.0.2.10"}, "KM_PRINTERS"), ({"KM_TARGET": "both"}, "KM_TARGET"),
@@ -469,8 +456,6 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(2, code, extra)
             self.assertIn(text, err)
         self.assertEqual(0, self.mono.logins)
-        code, _, err = self.run_km("--flush", KM_TARGET="legacy")
-        self.assertEqual(2, code)
 
     def test_the_device_id_defaults_to_the_address(self):
         self.run_km(KM_PRINTERS=self.mono.address)
@@ -480,7 +465,7 @@ class AdapterTest(unittest.TestCase):
         code, out, _ = self.run_km("--dry-run")
         self.assertEqual(0, code, self.output)
         self.assertIn("192.0.2.10 (Minta Mono 360): 56 users, full snapshot", out)
-        self.assertEqual(([], []), (self.host.seen, self.host.legacy))
+        self.assertEqual([], self.host.requests)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "spool")))
 
     def test_the_source_is_python_3_8(self):
@@ -490,22 +475,18 @@ class AdapterTest(unittest.TestCase):
     # --- the host fixture ---------------------------------------------------------------------------------------------
 
     def test_the_host_fixture_is_what_the_adapter_sends(self):
-        """Both targets for one synthetic reading at a fixed time (and one export): the host's test replays them."""
+        """One synthetic reading at a fixed time (and one export): the host's test replays them."""
         with mock.patch.object(km, "now", return_value=AT):
-            self.run_km(KM_TARGET="legacy")
             self.run_km()
             path = os.path.join(self.dir, "360i_MINTA_UC_20260930.txt")
             export_file(path)
-            self.run_km("--import", path, "--printer", "192.0.2.10", KM_TARGET="legacy")
             self.run_km("--import", path, "--printer", "192.0.2.10")
         messages = [self.host.stored[i] for i in self.host.seen]
         fixture = {
             "comment": "Generated by tests/test_km_push.py (KM_UPDATE_FIXTURES=1 ./ci.sh). School OS keeps a pinned copy for its host test (tests/PrintCounterKmAdapterTest.php).",
             "adapter": "km-push " + km.VERSION,
             "function": km.FUNCTION + " " + km.FUNCTION_VERSION,
-            "legacy": self.host.legacy[:2],
             "integration": {"version": km.FUNCTION_VERSION, "messages": messages[:2]},
-            "import_legacy": self.host.legacy[2],
             "import_integration": {"version": km.FUNCTION_VERSION, "messages": messages[2:]},
         }
         text = json.dumps(fixture, ensure_ascii=False, indent=1, sort_keys=True) + "\n"

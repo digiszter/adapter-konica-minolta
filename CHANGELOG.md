@@ -2,6 +2,14 @@
 
 The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in `README.md`, "Compatibility".
 
+## 2.0.0 — 2026-11-30
+
+- The legacy target is removed: `core.print_counters` 1.0 over HTTPS, with the spool, is the only target. `KM_TARGET`
+  and `DIGISZTER_TOKEN` are no settings any more: remove them from the instance's env. A settings file that still says
+  `KM_TARGET=legacy` (or any other target) exits with 2 before a printer is read or anything is sent; one that says
+  `KM_TARGET=integration` runs as before. `--import`, `--flush` and `--status` always work on the spool.
+- The messages, the state format and the other settings are those of 1.x, so the host side is unchanged.
+
 ## 1.1.1 — 2026-11-30
 
 - No change in the adapter. A merged change that bumps the version is released by the release workflow on `main`
