@@ -117,11 +117,44 @@ changed is the function's name and the adapter type (CHANGELOG.md, 3.0.0).
 
 ## Releases
 
-A pull request releases by bumping the version: `VERSION`, `km-push.py`, `adapter.yaml` and the top `CHANGELOG.md`
-entry. When it is merged, the release workflow on `main` builds a reproducible package (`./ci.sh dist`), signs
-`SHA256SUMS` with an SSH key, tags the commit `vX.Y.Z` and publishes `km-push-X.Y.Z.tar.gz`, `SHA256SUMS` and
-`SHA256SUMS.sig`. A push to `main` whose version is released already does nothing. Pushing the tag `vX.Y.Z` of a commit
-on `main` by hand releases the same way. Each version is released once and never replaced.
+No version is written by hand: a checkout carries none (`version` and `check.expect` in `adapter.yaml` and `VERSION`
+in `km-push.py` hold the placeholder 0.0.0), the published releases and their tags `vX.Y.Z` hold them. Once CI has
+passed on a push to `main`, `.github/workflows/release.yml` (`tools/release.py`, the adapter template's release)
+releases the commit when a **release input** changed since the last published release:
+
+| | |
+|---|---|
+| a release input (releases) | `adapter.yaml` and the files it lists (`km-push.py`, its units, the settings' example, the licence), the packaging (`tools/package.py`); the version lines are read as the placeholder |
+| not one (releases nothing) | `README.md` and `CHANGELOG.md` (they ship, as the package's documentation: the next release carries them), `tests/`, `ci.sh`, `.github/`, `renovate.json`, `tools/release.py` |
+
+The adapter has no dependency of its own (Python's standard library only) and no lock file: what Renovate updates
+(the CI's actions) is CI only and releases nothing.
+
+The version is the last one raised by the [Conventional Commits](https://www.conventionalcommits.org) of the commits
+that changed an input, so the commit's type is the change's Semantic Versioning class and reviewed with it: a breaking
+change (`feat!:`, `fix!:`, or a `BREAKING CHANGE:` footer) raises the major, `feat` the minor, anything else the patch.
+A breaking change is what needs the installation to act: a renamed or a new required setting, another function or
+contract major, a state format an old release cannot read, another adapter type. `adapter.yaml` sets a floor: a new
+required setting, a state format one side cannot read, a function dropped or of another major is a breaking change
+whatever the commits say, and `./ci.sh` fails on the pull request until a commit declares it. A file of the program
+`adapter.yaml` does not list (a Python file at the top, or a file of the repository `km-push.py` imports) would be left
+out of the package: `./ci.sh`, the build and the release run fail on it until it is listed. `./ci.sh` prints what
+merging the checkout's HEAD releases (`tools/release.py plan`). Several changes released together are one pull request
+(or merges in a row: a run releases everything merged before it).
+
+The release, in one run at a time: the package (`tools/package.py`: a reproducible archive of `adapter.yaml` and the
+files it lists, the version written into its three places, `CHANGELOG.md` with the new entry generated from the
+commits), `SHA256SUMS` signed with the release key (an SSH key, namespace `file`, principal
+`release@adapter-konica-minolta`; its only copy is the `RELEASE_SIGNING_KEY` secret, its public half is
+`allowed_signers`), a draft GitHub Release with `km-push-X.Y.Z.tar.gz`, `SHA256SUMS` and `SHA256SUMS.sig`, the files
+downloaded and compared, then the release published (GitHub makes the tag `vX.Y.Z` on the commit only then),
+downloaded and compared once more, the tag checked. A run that stopped half way leaves at most a draft, which the next
+run (a rerun, the next push, the daily run) deletes before it makes the release. Every run first downloads the last
+published release and checks it (the signature, the digest, and for a release made this way the archive's files
+against its commit's), so a run stopped after publishing leaves nothing unchecked. A version is released once: one
+whose tag exists (a tag pushed by hand too) is never made again, and a published release is never changed (the
+repository's immutable releases are on). A commit that needs a release but whose CI failed fails the release run.
+The entries of 3.0.0 and before were written by hand; those after it are generated. Check a release by hand:
 
 ```sh
 gh release download vX.Y.Z -R digiszter/adapter-konica-minolta -D km-push-X.Y.Z && cd km-push-X.Y.Z
@@ -131,9 +164,10 @@ sha256sum --check --strict SHA256SUMS
 
 ## Development
 
-`./ci.sh` checks version consistency and runs the tests against a fake printer and a fake School OS (targets, mapping,
-spool, outages, refusals, limits, import, no secrets in output, package manifest and units). With
-`SOS_ADAPTER=<path to sos-adapter>` it also validates the manifest and rendered units with sos-adapter.
+`./ci.sh` runs the tests against a fake printer and a fake School OS (targets, mapping, spool, outages, refusals,
+limits, import, no secrets in output, package manifest and units) and of the release tools, and prints the release
+plan (README.md, "Releases"). With `SOS_ADAPTER=<path to sos-adapter>` it also validates the manifest and rendered
+units with sos-adapter.
 `tests/fixtures/host-fixture.json` holds the messages for one synthetic reading; regenerate it with
 `KM_UPDATE_FIXTURES=1 ./ci.sh`.
 

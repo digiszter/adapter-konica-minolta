@@ -1,6 +1,9 @@
 # Changelog: km-push, the Konica Minolta print counter adapter
 
-The adapter's versions (`VERSION`; Semantic Versioning). The School OS side it talks to is in `README.md`, "Compatibility".
+The adapter's versions (Semantic Versioning). The School OS side it talks to is in `README.md`, "Compatibility". After
+3.0.0 the release writes each version's entry from the Conventional Commits that changed the package (`README.md`,
+"Releases"): the GitHub Release and the package's `CHANGELOG.md` carry it; this file holds only the entries written by
+hand before.
 
 ## 3.0.0 — 2026-11-30
 
