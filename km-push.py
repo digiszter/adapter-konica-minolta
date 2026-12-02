@@ -40,7 +40,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSION = "3.0.0"
+# A checkout is no release: the release package carries its version on this line (tools/package.py).
+VERSION = "0.0.0"
 FUNCTION = "core.printers"
 FUNCTION_VERSION = "1.0"
 
