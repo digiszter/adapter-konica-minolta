@@ -173,6 +173,8 @@ def git(root, *args):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode().strip()
 
 
+# CI runs these on the current Python 3 only, the one release.yml runs the release on (.github/workflows/ci.yml).
+@unittest.skipIf(os.environ.get("RELEASE_TESTS") == "no", "RELEASE_TESTS=no")
 class ReleaseTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

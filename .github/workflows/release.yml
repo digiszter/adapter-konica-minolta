@@ -48,7 +48,7 @@ jobs:
           ref: ${{ env.SHA }}
           fetch-depth: 0
           persist-credentials: false
-      # The runner's own Python 3: CI's Python 3.8 check runs the release's tests (tests/test_release.py).
+      # The runner's own Python 3: CI runs the release's tests (tests/test_release.py) on its current Python 3 check.
       - name: tools/release.py release
         env:
           GH_TOKEN: ${{ github.token }}

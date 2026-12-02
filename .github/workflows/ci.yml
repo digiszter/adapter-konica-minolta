@@ -1,7 +1,7 @@
 # The adapter's check on every pull request and on main: ./ci.sh (the tests, the host fixture, the release plan) on
-# Python 3.8, the oldest one supported (e.g. Ubuntu 20.04), and on a current Python 3, which also builds the release
-# package and lints the shell scripts. Its success on a push to main starts release.yml. Every action is pinned to a
-# commit.
+# Python 3.8, the oldest one supported (e.g. Ubuntu 20.04), and on a current Python 3, which also runs the release
+# tests (tests/test_release.py), builds the release package and lints the shell scripts. Its success on a push to
+# main starts release.yml. Every action is pinned to a commit.
 name: ci
 
 on:
@@ -38,6 +38,8 @@ jobs:
       - name: ./ci.sh
         env:
           PACKAGE: ${{ matrix.python == '3.x' && 'yes' || '' }}
+          # The release tests run where the release runs (release.yml: the runner's Python 3), not on 3.8 too.
+          RELEASE_TESTS: ${{ matrix.python == '3.x' && 'yes' || 'no' }}
         run: |
           if [ -n "$PACKAGE" ]; then
             ./ci.sh dist "$RUNNER_TEMP/dist"
