@@ -75,7 +75,7 @@ def env_int(name, default, minimum=0):
 
 def config():
     """The settings from the environment. KM_PRINTERS: `address` or `device-id=address`, separated by |; the device
-    id defaults to the address, as the printers have always been named (their history is kept by it)."""
+    id defaults to the address. School OS keeps a printer's history by its device id."""
     printers = []
     for item in os.environ.get("KM_PRINTERS", "").split("|"):
         item = item.strip()
@@ -88,9 +88,9 @@ def config():
         printers.append((device, address))
     if len({d for d, _ in printers}) != len(printers):
         raise ConfigError("KM_PRINTERS: a device id twice")
-    # 2.0 has one target; an old settings file naming another must not run as if it named this one.
+    # core.printers is the only target: a settings file naming another must not run as if it named this one.
     if os.environ.get("KM_TARGET", "integration").strip() not in ("", "integration"):
-        raise ConfigError("KM_TARGET: the legacy target was removed in 2.0; remove the setting (core.printers is the only target)")
+        raise ConfigError("KM_TARGET: only 'integration' is supported; remove the setting (core.printers is the only target)")
     url = os.environ.get("DIGISZTER_URL", "").strip().rstrip("/")
     instance = os.environ.get("SOS_INSTANCE", "km").strip()
     if not re.match(r"^[a-z0-9_]{1,40}$", instance):
@@ -232,7 +232,7 @@ def _sum(lists, name, types):
 
 def account(user):
     """One user of the printer as a `users` element of core.printers 1.0, or None if the printer gave no counter
-    block for it. The values, as School OS has always counted them: print and copy black = Bw,
+    block for it. The values, as School OS counts them: print and copy black = Bw,
     colour = FullColor + MonoColor + BiColor, scan = DocumentReadTotal. A list the printer did not give is unknown and
     left out (never 0); print is required, so a user without it is left out too."""
     lists = user.get("szamlalok") or {}
@@ -589,7 +589,7 @@ def run_integration(cfg, args, read_printers=True):
         return 1 if run.alerts else 0
     flush(cfg, spool, run)
     if spool.failed():
-        run.alert("%d refused or expired item(s) in failed/ need attention (README: \"Failed items\")" % len(spool.failed()))
+        run.alert("%d refused or expired item(s) in failed/ need attention (README.md, \"Spool and alerts\")" % len(spool.failed()))
     try:
         write_status(cfg, spool, run)
     except OSError as e:

@@ -1,7 +1,7 @@
 """The Konica Minolta adapter's own tests: stdlib unittest, a fake printer and a fake School OS (tests/fakes.py), no
 network beyond the loopback, no real printer or credential. Run: ./ci.sh (or python3 -m unittest discover -s tests).
 
-KM_UPDATE_FIXTURES=1 rewrites tests/fixtures/host-fixture.json: what both targets send for the same synthetic reading
+KM_UPDATE_FIXTURES=1 rewrites tests/fixtures/host-fixture.json: what the adapter sends for one synthetic reading
 (and export). School OS keeps a pinned copy of that file for its host test (tests/PrintCounterKmAdapterTest.php in the
 School OS repository)."""
 
@@ -32,7 +32,7 @@ _spec.loader.exec_module(km)
 FIXTURE = os.path.join(HERE, "fixtures", "host-fixture.json")
 PASSWORD = "minta-jelszo"
 SOS_TOKEN = "minta-sos-token"
-OLD_TOKEN = "minta-regi-token"   # an old settings file's token of the removed legacy target
+OTHER_TOKEN = "minta-masik-token"   # DIGISZTER_TOKEN: a setting the adapter never sends
 BUDAPEST = datetime.timezone(datetime.timedelta(hours=1))
 AT = datetime.datetime(2026, 11, 30, 21, 15, 4, tzinfo=BUDAPEST)
 
@@ -143,31 +143,31 @@ class AdapterTest(unittest.TestCase):
         return sorted(n for n in os.listdir(os.path.join(self.dir, "failed")) if n.endswith(".json"))
 
     def assertNoSecret(self):
-        for secret in (PASSWORD, SOS_TOKEN, OLD_TOKEN):
+        for secret in (PASSWORD, SOS_TOKEN, OTHER_TOKEN):
             self.assertNotIn(secret, self.output, "a secret in the output")
         for root, _, files in os.walk(self.dir):
             for name in files:
                 with open(os.path.join(root, name), "rb") as handle:
                     text = handle.read().decode("utf-8", "replace")
-                for secret in (PASSWORD, SOS_TOKEN, OLD_TOKEN):
+                for secret in (PASSWORD, SOS_TOKEN, OTHER_TOKEN):
                     self.assertNotIn(secret, text, "a secret in %s" % name)
 
-    # --- the settings of 1.x --------------------------------------------------------------------------------------------
+    # --- KM_TARGET ------------------------------------------------------------------------------------------------------
 
-    def test_the_removed_legacy_target_is_refused_before_anything_is_read(self):
+    def test_a_target_other_than_integration_is_refused_before_anything_is_read(self):
         for argv in ((), ("--flush",), ("--status",)):
-            code, _, err = self.run_km(*argv, KM_TARGET="legacy", DIGISZTER_TOKEN=OLD_TOKEN)
+            code, _, err = self.run_km(*argv, KM_TARGET="other", DIGISZTER_TOKEN=OTHER_TOKEN)
             self.assertEqual(2, code, argv)
-            self.assertIn("KM_TARGET: the legacy target was removed in 2.0", err)
+            self.assertIn("KM_TARGET: only 'integration' is supported", err)
         self.assertEqual(0, self.mono.logins, "not read")
         self.assertEqual([], self.host.requests, "nothing sent")
         self.assertNoSecret()
 
-    def test_an_old_integration_settings_file_still_runs(self):
-        code, _, _ = self.run_km(KM_TARGET="integration", DIGISZTER_TOKEN=OLD_TOKEN)
+    def test_km_target_integration_runs(self):
+        code, _, _ = self.run_km(KM_TARGET="integration", DIGISZTER_TOKEN=OTHER_TOKEN)
         self.assertEqual(0, code, self.output)
         self.assertEqual(2, len(self.host.seen))
-        self.assertEqual([], [h for _, h, _ in self.host.requests if "X-Digiszter-Token" in h], "the old token is never sent")
+        self.assertEqual([], [h for _, h, _ in self.host.requests if "X-Digiszter-Token" in h], "DIGISZTER_TOKEN is never sent")
         self.assertNoSecret()
 
     # --- the integration target ---------------------------------------------------------------------------------------
