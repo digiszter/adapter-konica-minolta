@@ -124,10 +124,11 @@ list.
 
 A release holds `km-push-X.Y.Z.tar.gz` (reproducible, built by `tools/package.py`), `SHA256SUMS` and
 `SHA256SUMS.sig`, signed with the `RELEASE_SIGNING_KEY` secret (SSH key, namespace `file`); `allowed_signers` holds its
-one public key. A published release is never changed or remade. Verify one from a checkout:
+one public key. A published release is never changed or remade. It is tagged `X.Y.Z`; releases up to 3.0.2 keep their
+`vX.Y.Z` tags, which count the same. Verify one from a checkout:
 
 ```sh
-gh release download vX.Y.Z -R digiszter/adapter-konica-minolta -D km-push-X.Y.Z && cd km-push-X.Y.Z
+gh release download X.Y.Z -R digiszter/adapter-konica-minolta -D km-push-X.Y.Z && cd km-push-X.Y.Z
 ssh-keygen -Y verify -f ../allowed_signers -I release@adapter-konica-minolta -n file -s SHA256SUMS.sig < SHA256SUMS
 sha256sum --check --strict SHA256SUMS
 ```
