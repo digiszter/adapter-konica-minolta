@@ -125,7 +125,14 @@ list.
 A release holds `km-push-X.Y.Z.tar.gz` (reproducible, built by `tools/package.py`), `SHA256SUMS` and
 `SHA256SUMS.sig`, signed with the `RELEASE_SIGNING_KEY` secret (SSH key, namespace `file`); `allowed_signers` holds its
 one public key. A published release is never changed or remade. It is tagged `X.Y.Z`; releases up to 3.0.2 keep their
-`vX.Y.Z` tags, which count the same. Verify one from a checkout:
+`vX.Y.Z` tags, which count the same.
+
+`tools/release.py` and `tools/package.py` are the [adapter template](https://github.com/digiszter/adapter-template)'s;
+a fix goes into the template first. The one difference: two error messages of `tools/release.py` (the keys of
+`allowed_signers`, the missing `RELEASE_SIGNING_KEY`) point to this section, as this repository has no
+`docs/new-adapter.md`.
+
+Verify a release from a checkout:
 
 ```sh
 gh release download X.Y.Z -R digiszter/adapter-konica-minolta -D km-push-X.Y.Z && cd km-push-X.Y.Z
@@ -136,13 +143,19 @@ sha256sum --check --strict SHA256SUMS
 ## Development
 
 ```sh
-./ci.sh                                 # tests, host fixture, release plan
+./ci.sh                                 # tests, host fixture and its schema, release plan
 ./ci.sh dist DIR [VERSION]              # the same, then the release package in DIR
 KM_UPDATE_FIXTURES=1 ./ci.sh            # regenerate tests/fixtures/host-fixture.json
 SOS_ADAPTER=<path to sos-adapter> ./ci.sh   # also validate the manifest and units with sos-adapter
 ```
 
 The tests run against a fake printer and a fake School OS on the loopback; no real printer or credential is needed.
+
+`tests/fixtures/host-fixture.json` holds the messages the adapter sends for synthetic readings. `tests/test_contract.py`
+checks them against the published schema of `core.printers` 1.0, kept unchanged from the
+[integration contract](https://github.com/digiszter/integration-contract) 1.1.5
+(`tests/fixtures/core.printers-1.0.schema.json`), so CI fails, and nothing is released, when a message no longer
+follows it.
 
 ## Licence
 
