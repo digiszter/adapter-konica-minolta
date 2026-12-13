@@ -1,9 +1,10 @@
 #!/bin/sh
 # The adapter's one check, the same locally and in CI (.github/workflows/ci.yml on Python 3.8 and a current Python 3):
 # the tests pass (a fake printer, a fake School OS: loopback only, no real printer, host or credential; the package
-# manifest and its units; the release tools), the committed host fixture is what the adapter sends, and the release
-# plan: what merging HEAD releases (tools/release.py plan; it fails when adapter.yaml needs a breaking change's version
-# no commit declares). No version is checked here: a checkout carries none (README.md, "Releases").
+# manifest and its units; the release tools), the committed host fixture is what the adapter sends and follows the
+# published schema of core.printers (tests/test_contract.py), and the release plan: what merging HEAD releases
+# (tools/release.py plan; it fails when adapter.yaml needs a breaking change's version no commit declares). No version
+# is checked here: a checkout carries none (README.md, "Releases").
 #
 #   ./ci.sh                    the check
 #   ./ci.sh dist DIR [VERSION] the check, then the release package (tools/package.py): DIR/km-push-<VERSION>.tar.gz
