@@ -127,10 +127,9 @@ A release holds `km-push-X.Y.Z.tar.gz` (reproducible, built by `tools/package.py
 one public key. A published release is never changed or remade. It is tagged `X.Y.Z`; releases up to 3.0.2 keep their
 `vX.Y.Z` tags, which count the same.
 
-`tools/release.py` and `tools/package.py` are the [adapter template](https://github.com/digiszter/adapter-template)'s;
-a fix goes into the template first. The one difference: two error messages of `tools/release.py` (the keys of
-`allowed_signers`, the missing `RELEASE_SIGNING_KEY`) point to this section, as this repository has no
-`docs/new-adapter.md`.
+`tools/release.py` and `tools/package.py` are the [adapter template](https://github.com/digiszter/adapter-template)'s,
+with one difference: two error messages of `tools/release.py` (the keys of `allowed_signers`, the missing
+`RELEASE_SIGNING_KEY`) point to this section, as this repository has no `docs/new-adapter.md`.
 
 Verify a release from a checkout:
 
