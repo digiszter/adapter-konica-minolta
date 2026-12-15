@@ -1,7 +1,8 @@
 # The adapter's check on every pull request and on main: ./ci.sh (the tests, the host fixture, the release plan) on
 # Python 3.8, the oldest one supported (e.g. Ubuntu 20.04), and on a current Python 3, which also runs the release
-# tests (tests/test_release.py), builds the release package and lints the shell scripts. Its success on a push to
-# main starts release.yml. Every action is pinned to a commit.
+# tests (tests/test_release.py), checks the package with the pinned sos-adapter itself (tests/trial/sos-adapter.lock),
+# builds the release package and lints the shell scripts. Its success on a push to main starts release.yml. Every
+# action is pinned to a commit.
 name: ci
 
 on:
@@ -35,6 +36,9 @@ jobs:
       - name: shellcheck
         if: matrix.python == '3.x'
         run: shellcheck ci.sh
+      - name: the pinned sos-adapter
+        if: matrix.python == '3.x'
+        run: echo "SOS_ADAPTER=$(python3 tests/trial/sos_adapter.py "$RUNNER_TEMP/sos-adapter")" >> "$GITHUB_ENV"
       - name: ./ci.sh
         env:
           PACKAGE: ${{ matrix.python == '3.x' && 'yes' || '' }}

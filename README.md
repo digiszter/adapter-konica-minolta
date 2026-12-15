@@ -146,6 +146,7 @@ sha256sum --check --strict SHA256SUMS
 ./ci.sh dist DIR [VERSION]              # the same, then the release package in DIR
 KM_UPDATE_FIXTURES=1 ./ci.sh            # regenerate tests/fixtures/host-fixture.json
 SOS_ADAPTER=<path to sos-adapter> ./ci.sh   # also validate the manifest and units with sos-adapter
+SOS_ADAPTER=$(python3 tests/trial/sos_adapter.py DIR) ./ci.sh   # the same with the pinned sos-adapter, as CI does
 ```
 
 The tests run against a fake printer and a fake School OS on the loopback; no real printer or credential is needed.
